@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.shreyas.url_shortner.url.URL;
 import com.shreyas.url_shortner.url.UrlRepository;
-import com.shreyas.url_shortner.url.Service.ClickEventService;
 import com.shreyas.url_shortner.url.Service.RedisService;
 
 @RestController
@@ -21,11 +20,9 @@ public class RedirectController {
     private RedisService redisService;
 
     private final UrlRepository urlRepository;
-    private final ClickEventService clickEventService;
 
-    public RedirectController(UrlRepository urlRepository, ClickEventService clickEventService) {
+    public RedirectController(UrlRepository urlRepository) {
         this.urlRepository = urlRepository;
-        this.clickEventService = clickEventService;
     }
 
     // GET: Redirect short code to original target URL
@@ -43,7 +40,6 @@ public class RedirectController {
             }
 
             System.out.println("✅ Cache HIT");
-            clickEventService.publishClick(shortCode);
             return new RedirectView(cachedUrl);
         }
 
@@ -58,7 +54,6 @@ public class RedirectController {
 
         // 3. Save into Redis
         redisService.save(shortCode, url.getUrl());
-        clickEventService.publishClick(shortCode);
 
         System.out.println("Stored in Redis");
 

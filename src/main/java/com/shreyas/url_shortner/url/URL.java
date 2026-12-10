@@ -23,7 +23,6 @@ public class URL {
     private String url;
     @Column(name = "short_code", nullable = false)
     private String shortCode;
-    private int tot_Clicks;
 
     public URL() {
     }
@@ -60,11 +59,4 @@ public class URL {
         this.url = url;
     }
 
-    public int getTot_Clicks() {
-        return tot_Clicks;
-    }
-
-    public void setTot_Clicks(int tot_Clicks) {
-        this.tot_Clicks = tot_Clicks;
-    }
 }

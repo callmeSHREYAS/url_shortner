@@ -1,4 +1,4 @@
-package com.shreyas.url_shortner.url.exception;
+package com.shreyas.url_shortner.url.Controller.exception;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;

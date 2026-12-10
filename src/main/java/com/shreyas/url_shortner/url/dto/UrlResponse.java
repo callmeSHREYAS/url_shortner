@@ -5,6 +5,5 @@ public record UrlResponse(
         Long id,
         String name,
         String url,
-        String shortCode,
-        int totalClicks) {
+        String shortCode) {
 }

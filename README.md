@@ -2,7 +2,7 @@
 
 A distributed and horizontally scalable URL shortening service built with **Spring Boot, MySQL, Redis, Apache ZooKeeper, Nginx, Docker, and k6**.
 
-The project focuses on the **system-design challenges behind a URL shortener**, including distributed ID generation, caching, persistent storage, horizontal scaling, load balancing, rate limiting, and asynchronous click analytics.
+The project focuses on the **system-design challenges behind a URL shortener**, including distributed ID generation, caching, persistent storage, horizontal scaling, and load balancing.
 
 > 🚧 **Status:** Engineering / system-design project. The architecture is continuously being improved toward production readiness.
 
@@ -37,7 +37,6 @@ The system is designed to handle the high-read traffic pattern normally associat
 * ⚖️ **Nginx** load balancing
 * 📦 Multiple Spring Boot application instances
 * 🚦 IP-based rate limiting for URL creation
-* 📊 Asynchronous click-event processing architecture
 * 🐳 Fully containerized development environment
 * 🧪 **k6** load-testing setup
 * ❤️ Spring Boot Actuator for monitoring
@@ -158,9 +157,6 @@ GET /{shortCode}
      └──────┘
         │
         ▼
- Publish Click Event
-        │
-        ▼
  Redirect to Original URL
 ```
 
@@ -201,9 +197,6 @@ MySQL
   │
   ▼
 Redis SET
-  │
-  ▼
-Publish Click Event
   │
   ▼
 HTTP Redirect
@@ -423,50 +416,6 @@ Retry-After: 42
 ```
 
 This helps prevent excessive URL creation requests from a single client.
-
----
-
-# 📊 Click Analytics
-
-Redirect requests should remain lightweight.
-
-Instead of synchronously updating the database on every redirect:
-
-```text
-Redirect
-   │
-   ├── Resolve URL
-   ├── MySQL UPDATE
-   └── Redirect
-```
-
-the architecture moves click processing toward asynchronous processing:
-
-```text
-Redirect Request
-       │
-       ▼
- Resolve Short Code
-       │
-       ▼
- Publish Click Event
-       │
-       ▼
- Async Consumer
-       │
-       ▼
- Update Analytics
-```
-
-This prevents analytics writes from unnecessarily increasing latency on the redirect path.
-
-The architecture can later be extended using technologies such as:
-
-```text
-Kafka
-Redis Streams
-RabbitMQ
-```
 
 ---
 
@@ -863,15 +812,6 @@ The current project demonstrates several distributed-system concepts, but there 
 * [ ] Database indexing review
 * [ ] Automated backups
 * [ ] Container orchestration with Kubernetes
-
-## Event Processing
-
-* [ ] Kafka / Redis Streams
-* [ ] Durable click events
-* [ ] Consumer groups
-* [ ] Retry mechanism
-* [ ] Dead-letter queue
-* [ ] Dedicated analytics storage
 
 ## Reliability
 

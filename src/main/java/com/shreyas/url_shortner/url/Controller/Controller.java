@@ -49,7 +49,7 @@ public class Controller {
     public CreateUrlResponse createURL(@RequestBody CreateUrlRequest request) {
         validateCreateUrlRequest(request);
 
-        // Build the entity here so clients cannot set id, shortCode, or click counts.
+        // Build the entity here so clients cannot set the id or short code.
         URL url = new URL();
         url.setName(request.getName().trim());
         url.setUrl(request.getUrl().trim());

@@ -13,7 +13,6 @@ public class UrlDtoMapper {
                 url.getId(),
                 url.getName(),
                 url.getUrl(),
-                url.getShortCode(),
-                url.getTot_Clicks());
+                url.getShortCode());
     }
 }
