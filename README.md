@@ -2,7 +2,7 @@
 
 A distributed and horizontally scalable URL shortening service built with **Spring Boot, MySQL, Redis, Apache ZooKeeper, Nginx, Docker, and k6**.
 
-The project focuses on the **system-design challenges behind a URL shortener**, including distributed ID generation, caching, database replication, horizontal scaling, load balancing, rate limiting, and asynchronous click analytics.
+The project focuses on the **system-design challenges behind a URL shortener**, including distributed ID generation, caching, persistent storage, horizontal scaling, load balancing, rate limiting, and asynchronous click analytics.
 
 > 🚧 **Status:** Engineering / system-design project. The architecture is continuously being improved toward production readiness.
 
@@ -33,7 +33,7 @@ The system is designed to handle the high-read traffic pattern normally associat
 * ⚡ **Redis** caching for fast URL resolution
 * 🚫 Negative caching for invalid short codes
 * 🗄️ **MySQL** persistent storage
-* 🔄 MySQL Primary + Read Replica architecture
+* 🗄️ Shared MySQL datasource for all application instances
 * ⚖️ **Nginx** load balancing
 * 📦 Multiple Spring Boot application instances
 * 🚦 IP-based rate limiting for URL creation
@@ -81,16 +81,8 @@ The system is designed to handle the high-read traffic pattern normally associat
                    │ Cache Miss
                    ▼
             ┌──────────────┐
-            │ MySQL Primary│
-            │  READ/WRITE  │
-            └───────┬──────┘
-                    │
-                Replication
-                    │
-                    ▼
-            ┌──────────────┐
-            │ MySQL Replica│
-            │   READ ONLY  │
+            │ MySQL        │
+            │ READ/WRITE   │
             └──────────────┘
 ```
 
@@ -315,31 +307,16 @@ Because the application instances are designed to be stateless, traffic can be d
 
 # 🗄️ Database Architecture
 
-The Docker environment contains:
-
-* MySQL Primary
-* MySQL Read Replica
-* Replication initialization container
-* Persistent Docker volumes
+The Docker environment contains one MySQL database shared by the application instances, with its data stored in a persistent Docker volume.
 
 ```text
                  ┌────────────────────┐
-                 │   MySQL Primary    │
+                 │       MySQL        │
                  │    READ / WRITE    │
-                 └─────────┬──────────┘
-                           │
-                       Replication
-                           │
-                           ▼
-                 ┌────────────────────┐
-                 │   MySQL Replica    │
-                 │     READ ONLY      │
                  └────────────────────┘
 ```
 
-The application is configured with separate datasource URLs for the primary and replica databases.
-
-This provides a foundation for separating read-heavy workloads from write operations.
+All application instances use the same MySQL datasource for reads and writes.
 
 ---
 
@@ -632,8 +609,7 @@ docker compose up --build
 The Docker Compose environment starts:
 
 ```text
-MySQL Primary
-MySQL Replica
+MySQL
 Redis
 Spring Boot App 1
 Spring Boot App 2
@@ -641,12 +617,10 @@ Spring Boot App 3
 Spring Boot App 4
 Spring Boot App 5
 Nginx
-ZooKeeper 1
-ZooKeeper 2
-ZooKeeper 3
+ZooKeeper
 ```
 
-The repository's Compose configuration defines the MySQL primary/replica, Redis, five application containers, Nginx, and a three-node ZooKeeper setup.
+The repository's Compose configuration defines one MySQL database, Redis, five application containers, Nginx, and one ZooKeeper service.
 
 ---
 
@@ -761,10 +735,6 @@ url_shortner/
 │
 ├── .mvn/
 │
-├── docker/
-│   └── mysql/
-│       └── configure-replication.sh
-│
 ├── k6/
 │   └── load-testing scripts
 │
@@ -816,16 +786,16 @@ Nginx
 
 Allows the application layer to scale independently.
 
-### 3. Database Replication
+### 3. Shared Database
 
 ```text
-Primary
-   │
-   ▼
-Replica
+App instances
+      │
+      ▼
+    MySQL
 ```
 
-Provides a foundation for read scaling and redundancy.
+All application instances read from and write to the same MySQL database.
 
 ### 4. Distributed Coordination
 
@@ -973,7 +943,7 @@ Key concepts explored:
 * Base62 encoding
 * Distributed ID generation
 * Apache ZooKeeper
-* MySQL replication
+* MySQL persistence
 * Nginx load balancing
 * Horizontal scaling
 * Rate limiting
@@ -1009,14 +979,12 @@ The long-term goal of this project is to evolve it from a locally distributed ap
               ┌─────────────┼─────────────┐
               ▼             ▼             ▼
             Redis       ZooKeeper       MySQL
-                                        /    \
-                                   Primary   Replica
-                                      │
-                                      ▼
-                                Event Stream
-                                      │
-                                      ▼
-                                  Analytics
+                                         │
+                                         ▼
+                                   Event Stream
+                                         │
+                                         ▼
+                                     Analytics
 ```
 
 The focus is not simply making the API work, but understanding **how the system behaves when traffic, data, and application instances increase.**

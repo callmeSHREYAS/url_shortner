@@ -14,13 +14,6 @@ services:
     ports:
       - "3306:3306"
 
-    command:
-      - --server-id=1
-      - --log-bin=mysql-bin
-      - --binlog-format=ROW
-      - --gtid-mode=ON
-      - --enforce-gtid-consistency=ON
-
     volumes:
       - mysql-data:/var/lib/mysql
 
@@ -38,49 +31,6 @@ services:
     ports:
       - "6379:6379"
 
-  mysql-replica:
-    image: mysql:latest
-    container_name: mysql-url-shortner-replica
-
-    restart: always
-
-    environment:
-      MYSQL_ROOT_PASSWORD: myrootpassword
-      MYSQL_DATABASE: url_db
-
-    ports:
-      - "3307:3306"
-
-    command:
-      - --server-id=2
-      - --relay-log=mysql-relay-bin
-      - --read-only=ON
-      - --gtid-mode=ON
-      - --enforce-gtid-consistency=ON
-
-    volumes:
-      - mysql-replica-data:/var/lib/mysql
-
-    healthcheck:
-      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost", "-pmyrootpassword" ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  mysql-replication-init:
-    image: mysql:latest
-    container_name: mysql-replication-init
-    depends_on:
-      mysql:
-        condition: service_healthy
-      mysql-replica:
-        condition: service_healthy
-    environment:
-      MYSQL_ROOT_PASSWORD: myrootpassword
-      REPLICATION_PASSWORD: replicationpassword
-    volumes:
-      - ./docker/mysql/configure-replication.sh:/configure-replication.sh:ro
-    entrypoint: [ "sh", "/configure-replication.sh" ]
 
   app1:
     build:
@@ -94,10 +44,6 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      mysql-replica:
-        condition: service_healthy
-      mysql-replication-init:
-        condition: service_completed_successfully
 
     expose:
       - "8081"
@@ -105,12 +51,10 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-1
-      SPRING_DATASOURCE_PRIMARY_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_REPLICA_URL: jdbc:mysql://mysql-replica:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_PRIMARY_USERNAME: root
-      SPRING_DATASOURCE_PRIMARY_PASSWORD: myrootpassword
-      SPRING_DATASOURCE_REPLICA_USERNAME: root
-      SPRING_DATASOURCE_REPLICA_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
   app2:
     build:
@@ -124,10 +68,6 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      mysql-replica:
-        condition: service_healthy
-      mysql-replication-init:
-        condition: service_completed_successfully
 
     expose:
       - "8081"
@@ -135,12 +75,10 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-2
-      SPRING_DATASOURCE_PRIMARY_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_REPLICA_URL: jdbc:mysql://mysql-replica:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_PRIMARY_USERNAME: root
-      SPRING_DATASOURCE_PRIMARY_PASSWORD: myrootpassword
-      SPRING_DATASOURCE_REPLICA_USERNAME: root
-      SPRING_DATASOURCE_REPLICA_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
 
   app3:
@@ -155,10 +93,6 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      mysql-replica:
-        condition: service_healthy
-      mysql-replication-init:
-        condition: service_completed_successfully
 
     expose:
       - "8081"
@@ -166,12 +100,10 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-3
-      SPRING_DATASOURCE_PRIMARY_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_REPLICA_URL: jdbc:mysql://mysql-replica:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_PRIMARY_USERNAME: root
-      SPRING_DATASOURCE_PRIMARY_PASSWORD: myrootpassword
-      SPRING_DATASOURCE_REPLICA_USERNAME: root
-      SPRING_DATASOURCE_REPLICA_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
   app4:
     build:
@@ -185,10 +117,6 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      mysql-replica:
-        condition: service_healthy
-      mysql-replication-init:
-        condition: service_completed_successfully
 
     expose:
       - "8081"
@@ -196,12 +124,10 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-4
-      SPRING_DATASOURCE_PRIMARY_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_REPLICA_URL: jdbc:mysql://mysql-replica:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_PRIMARY_USERNAME: root
-      SPRING_DATASOURCE_PRIMARY_PASSWORD: myrootpassword
-      SPRING_DATASOURCE_REPLICA_USERNAME: root
-      SPRING_DATASOURCE_REPLICA_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
   app5:
     build:
@@ -215,10 +141,6 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      mysql-replica:
-        condition: service_healthy
-      mysql-replication-init:
-        condition: service_completed_successfully
 
     expose:
       - "8081"
@@ -226,12 +148,10 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-5
-      SPRING_DATASOURCE_PRIMARY_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_REPLICA_URL: jdbc:mysql://mysql-replica:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_PRIMARY_USERNAME: root
-      SPRING_DATASOURCE_PRIMARY_PASSWORD: myrootpassword
-      SPRING_DATASOURCE_REPLICA_USERNAME: root
-      SPRING_DATASOURCE_REPLICA_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
 
 
@@ -265,43 +185,9 @@ services:
 
     environment:
       ZOO_MY_ID: 1
-      ZOO_SERVERS: server.1=zookeeper1:2888:3888;2181 server.2=zookeeper2:2888:3888;2181 server.3=zookeeper3:2888:3888;2181
-
-  zookeeper2:
-    image: zookeeper:3.9
-    container_name: zookeeper-2
-
-    restart: always
-
-    volumes:
-      - zookeeper2-data:/data
-      - zookeeper2-datalog:/datalog
-
-    environment:
-      ZOO_MY_ID: 2
-      ZOO_SERVERS: server.1=zookeeper1:2888:3888;2181 server.2=zookeeper2:2888:3888;2181 server.3=zookeeper3:2888:3888;2181
-
-  zookeeper3:
-    image: zookeeper:3.9
-    container_name: zookeeper-3
-
-    restart: always
-
-    volumes:
-      - zookeeper3-data:/data
-      - zookeeper3-datalog:/datalog
-
-    environment:
-      ZOO_MY_ID: 3
-      ZOO_SERVERS: server.1=zookeeper1:2888:3888;2181 server.2=zookeeper2:2888:3888;2181 server.3=zookeeper3:2888:3888;2181
 
 
 volumes:
   mysql-data:
-  mysql-replica-data:
   zookeeper1-data:
   zookeeper1-datalog:
-  zookeeper2-data:
-  zookeeper2-datalog:
-  zookeeper3-data:
-  zookeeper3-datalog:
