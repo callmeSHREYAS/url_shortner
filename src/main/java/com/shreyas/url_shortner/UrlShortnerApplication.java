@@ -16,13 +16,3 @@ public class UrlShortnerApplication {
 
 
 
-
-// v2
-// MongoDB
-// Base62 encoding
-// Unique short codes
-// Copy button
-// Delete URL
-// Click analytics
-// Redis cache
-

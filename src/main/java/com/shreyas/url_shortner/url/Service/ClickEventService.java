@@ -67,7 +67,7 @@ public class ClickEventService {
                 "timestamp", Long.toString(System.currentTimeMillis()));
 
         redisTemplate.opsForStream().add(CLICK_STREAM, event);
-    }
+    } 
 
     /**
      * Reads new events and retries events abandoned by a failed consumer.
