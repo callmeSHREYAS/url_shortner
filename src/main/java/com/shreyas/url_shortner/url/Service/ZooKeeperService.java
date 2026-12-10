@@ -8,11 +8,14 @@ import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.ZooDefs;
 import org.apache.zookeeper.ZooKeeper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ZooKeeperService {
+    private static final Logger logger = LoggerFactory.getLogger(ZooKeeperService.class);
 
     private static final String ROOT_PATH = "/url-shortener";
     private static final String SERVERS_PATH = "/url-shortener/servers";
@@ -38,13 +41,13 @@ public class ZooKeeperService {
     @PostConstruct
     public void registerServer() throws Exception {
 
-        System.out.println("Connecting to ZooKeeper...");
+        logger.info("Connecting to ZooKeeper");
 
         zooKeeper = new ZooKeeper(
                 zookeeperHost,
                 5000,
                 event -> {
-                    System.out.println("ZooKeeper event: " + event);
+                    logger.debug("ZooKeeper event: {}", event);
                 });
 
         createParentNodes();
@@ -53,8 +56,7 @@ public class ZooKeeperService {
 
         allocateCounterRange();
 
-        System.out.println(
-                "Registered server in ZooKeeper: " + instanceName);
+        logger.info("Registered server in ZooKeeper: {}", instanceName);
     }
 
     private void createParentNodes() throws Exception {
@@ -133,11 +135,10 @@ public class ZooKeeperService {
                 currentRangeEnd = rangeEnd;
                 saveCounterRange(rangeStart, rangeEnd);
 
-                System.out.println(
-                        "Assigned counter range to " + instanceName + ": " + rangeStart + "," + rangeEnd);
+                logger.info("Assigned counter range to {}: {},{}", instanceName, rangeStart, rangeEnd);
                 return;
             } catch (KeeperException.BadVersionException e) {
-                System.out.println("Counter range changed while assigning " + instanceName + ", retrying...");
+                logger.debug("Counter range changed while assigning {}, retrying", instanceName);
             }
         }
     }
@@ -160,8 +161,7 @@ public class ZooKeeperService {
     @PreDestroy
     public void shutdown() throws Exception {
 
-        System.out.println(
-                "Closing ZooKeeper connection for " + instanceName);
+        logger.info("Closing ZooKeeper connection for {}", instanceName);
 
         if (zooKeeper != null) {
             zooKeeper.close();

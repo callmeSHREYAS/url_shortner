@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.view.RedirectView;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.shreyas.url_shortner.url.URL;
 import com.shreyas.url_shortner.url.UrlRepository;
@@ -15,6 +17,7 @@ import com.shreyas.url_shortner.url.Service.RedisService;
 
 @RestController
 public class RedirectController {
+    private static final Logger logger = LoggerFactory.getLogger(RedirectController.class);
 
     @Autowired
     private RedisService redisService;
@@ -39,11 +42,11 @@ public class RedirectController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Short URL not found error 1");
             }
 
-            System.out.println("✅ Cache HIT");
+            logger.debug("Cache hit for short code {}", shortCode);
             return new RedirectView(cachedUrl);
         }
 
-        System.out.println("❌ Cache MISS");
+        logger.debug("Cache miss for short code {}", shortCode);
 
         // 2. Cache miss -> Query MySQL; on a miss, cache the sentinel for a short TTL.
         URL url = urlRepository.findByShortCode(shortCode).orElse(null);
@@ -55,7 +58,7 @@ public class RedirectController {
         // 3. Save into Redis
         redisService.save(shortCode, url.getUrl());
 
-        System.out.println("Stored in Redis");
+        logger.debug("Cached URL for short code {}", shortCode);
 
         // 4. Redirect
         return new RedirectView(url.getUrl());
