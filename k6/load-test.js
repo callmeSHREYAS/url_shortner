@@ -38,6 +38,9 @@ export default function () {
   });
 
   if (!created) {
+    console.error(
+      `Create failed (VU=${__VU}, iteration=${__ITER}, status=${createResponse.status}): ${createResponse.body}`,
+    );
     sleep(1);
     return;
   }

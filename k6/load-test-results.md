@@ -59,6 +59,14 @@ The run completed `300` iterations with `0` interrupted iterations. The create c
 - URL creation is the main reliability issue in this run: `97` of `300` create attempts passed, while `203` failed. The two failed create checks apply to the same requests, so they represent `203` failed requests, not `406`.
 - Redirect and list checks passed for the requests that successfully created a short URL.
 - The p95 latency target passed, but that does not make the run healthy: the overall request-failure rate was `41.09%`, above the `<1%` threshold. Fast failures can still result in a low latency measurement.
-- The output does not show the failed create requests' response details, so it cannot identify their cause. Check the create response status/body and application logs to diagnose them.
+- The original k6 screenshot did not show failed create response details; the app logs and database inspection were needed to identify the cause.
 
 This is one run at the displayed load level; it does not establish a general capacity limit for the service.
+
+## Root Cause Identified from App Logs
+
+The five application containers report MySQL error `1062` / SQLState `23000`: duplicate values for the unique key `urls.uk_urls_short_code`. For example, an insert for `0000Q2U` collided with the existing row's `0000q2U` (id `259`).
+
+The short-code generator uses Base62 digits with both uppercase and lowercase letters, so codes are intended to be case-sensitive. The live MySQL `short_code` column uses the `utf8mb4_0900_ai_ci` collation, which is case-insensitive (`ci`). As a result, codes differing only by letter case compare equal under the unique index and collide. The 203 rejected inserts match the 203 failed requests in the k6 output.
+
+The original k6 screenshot does not include failed response bodies, but the app logs and live database confirm the cause. The database column/index needs a case-sensitive collation for the intended Base62 codes.
