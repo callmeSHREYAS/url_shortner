@@ -44,4 +44,23 @@ public class GlobalExceptionHandler {
 
         return new ResponseEntity<>(body, HttpStatusCode.valueOf(status.value()));
     }
+
+    @ExceptionHandler(InvalidUrlPaginationException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidUrlPagination(InvalidUrlPaginationException ex) {
+        return errorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(UrlNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleUrlNotFound(UrlNotFoundException ex) {
+        return errorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    private ResponseEntity<Map<String, Object>> errorResponse(HttpStatus status, String message) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", status.value());
+        body.put("error", status.getReasonPhrase());
+        body.put("message", message);
+        body.put("timestamp", Instant.now().toString());
+        return ResponseEntity.status(status).body(body);
+    }
 }
