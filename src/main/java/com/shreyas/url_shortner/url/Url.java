@@ -21,7 +21,11 @@ public class Url {
 
     private String name;
     private String url;
-    @Column(name = "short_code", nullable = false)
+    @Column(
+        name = "short_code",
+        nullable = false,
+        columnDefinition = "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs"
+    )
     private String shortCode;
 
     public Url() {

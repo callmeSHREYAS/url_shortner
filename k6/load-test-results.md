@@ -69,4 +69,4 @@ The five application containers report MySQL error `1062` / SQLState `23000`: du
 
 The short-code generator uses Base62 digits with both uppercase and lowercase letters, so codes are intended to be case-sensitive. The live MySQL `short_code` column uses the `utf8mb4_0900_ai_ci` collation, which is case-insensitive (`ci`). As a result, codes differing only by letter case compare equal under the unique index and collide. The 203 rejected inserts match the 203 failed requests in the k6 output.
 
-The original k6 screenshot does not include failed response bodies, but the app logs and live database confirm the cause. The database column/index needs a case-sensitive collation for the intended Base62 codes.
+The application now uses Flyway migration `V2` to change `short_code` to the case-sensitive `utf8mb4_0900_as_cs` collation while preserving its unique index. Existing JPA-created databases are baselined at migration `V1`, so the migration also applies on the next application startup.

@@ -675,6 +675,14 @@ The default test ramps to 10 virtual users, holds for 30 seconds, then ramps dow
 
 See [sample load-test results](./k6/load-test-results.md).
 
+Create failures include their HTTP status and response body in the k6 output. To collect timestamped logs from all five app containers and print matching database errors, run:
+
+```powershell
+.\k6\collect-app-logs.ps1 -Since 30m
+```
+
+The script saves full logs under `k6/logs/`, which is ignored by Git.
+
 ---
 
 # 📁 Project Structure
