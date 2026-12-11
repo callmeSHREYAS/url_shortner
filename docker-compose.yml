@@ -184,6 +184,19 @@ services:
     environment:
       ZOO_MY_ID: 1
 
+  k6:
+    image: grafana/k6:1.8.3@sha256:2cd9cd09e4119340a122aaf06f30cf3009c19db23b87954909fba0d3eda58e08
+    profiles:
+      - loadtest
+    depends_on:
+      - nginx
+    volumes:
+      - ./k6:/scripts:ro
+    environment:
+      BASE_URL: http://nginx:8081
+      K6_VUS: ${K6_VUS:-10}
+      K6_DURATION: ${K6_DURATION:-30s}
+    command: ["run", "/scripts/load-test.js"]
 
 volumes:
   mysql-data:

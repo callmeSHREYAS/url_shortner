@@ -657,31 +657,23 @@ docker logs -f url-shortner-1
 
 # 🧪 Load Testing
 
-The repository contains a `k6/` directory for load-testing scenarios.
+The `k6/load-test.js` scenario exercises URL creation, redirects, and paginated listing through Nginx. It creates persistent URL records, so use a non-production environment.
 
-Load testing can be used to measure:
-
-* Requests per second
-* Redirect latency
-* Redis cache performance
-* Database pressure
-* CPU utilization
-* Memory utilization
-* Application scalability
-* Behavior under traffic spikes
-* Failure behavior
-
-Example:
+Start the stack:
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-Then execute the appropriate k6 script from:
+Run the load test in the pinned k6 container (no local k6 installation required):
 
-```text
-k6/
+```bash
+docker compose --profile loadtest run --rm k6
 ```
+
+The default test ramps to 10 virtual users, holds for 30 seconds, then ramps down. Override these values with `K6_VUS` and `K6_DURATION` environment variables. Results include checks for successful create, redirect, and list requests, plus thresholds for failed requests and p95 latency.
+
+See [sample load-test results](./k6/load-test-results.md).
 
 ---
 
@@ -693,7 +685,7 @@ url_shortner/
 ├── .mvn/
 │
 ├── k6/
-│   └── load-testing scripts
+│   └── load-test.js
 │
 ├── nginx/
 │   └── nginx.conf
@@ -710,7 +702,6 @@ url_shortner/
 │
 ├── Dockerfile
 ├── docker-compose.yml
-├── docker-compose.loadtest.yml
 ├── pom.xml
 ├── mvnw
 └── mvnw.cmd
