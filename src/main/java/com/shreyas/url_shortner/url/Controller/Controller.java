@@ -1,8 +1,5 @@
 package com.shreyas.url_shortner.url.Controller;
 
-import java.net.URI;
-import java.net.URISyntaxException;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -21,11 +18,12 @@ import com.shreyas.url_shortner.url.dto.CreateUrlResponse;
 import com.shreyas.url_shortner.url.dto.UrlDtoMapper;
 import com.shreyas.url_shortner.url.dto.UrlResponse;
 
+import jakarta.validation.Valid;
+
 @RestController
 @RequestMapping("/api/v1/url") // Fixed: Added leading slash for explicit routing
 public class Controller {
     private static final int MAX_PAGE_SIZE = 100;
-    private static final int MAX_URL_LENGTH = 2048;
 
     @Autowired
     private RedisService redisService;
@@ -46,9 +44,7 @@ public class Controller {
 
     // POST: Create a short URL
     @PostMapping
-    public CreateUrlResponse createURL(@RequestBody CreateUrlRequest request) {
-        validateCreateUrlRequest(request);
-
+    public CreateUrlResponse createURL(@Valid @RequestBody CreateUrlRequest request) {
         // Build the entity here so clients cannot set the id or short code.
         URL url = new URL();
         url.setName(request.getName().trim());
@@ -97,47 +93,5 @@ public class Controller {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "URL not found with id " + id));
         redisService.delete(url.getShortCode());
         urlRepository.deleteById(id);
-    }
-
-    private void validateCreateUrlRequest(CreateUrlRequest request) {
-        if (request == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Request body is required");
-        }
-
-        if (isBlank(request.getName())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name is required");
-        }
-
-        if (isBlank(request.getUrl())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "URL is required");
-        }
-
-        String originalUrl = request.getUrl().trim();
-        if (originalUrl.length() > MAX_URL_LENGTH) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "URL must be " + MAX_URL_LENGTH + " characters or fewer");
-        }
-
-        if (!isValidHttpUrl(originalUrl)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "URL must be a valid http or https URL");
-        }
-
-        request.setUrl(originalUrl);
-        request.setName(request.getName().trim());
-    }
-
-    private boolean isBlank(String value) {
-        return value == null || value.trim().isEmpty();
-    }
-
-    private boolean isValidHttpUrl(String value) {
-        try {
-            URI uri = new URI(value);
-            String scheme = uri.getScheme();
-            return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
-                    && uri.getHost() != null;
-        } catch (URISyntaxException e) {
-            return false;
-        }
     }
 }
