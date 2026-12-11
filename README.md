@@ -551,6 +551,14 @@ cd url_shortner
 
 ## 2. Start the Complete Stack
 
+Create a local `.env` file from the example and set a unique MySQL root password:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Edit `.env` before starting the stack. The file is ignored by Git.
+
 ```bash
 docker compose up --build
 ```
@@ -844,15 +852,8 @@ The current project demonstrates several distributed-system concepts, but there 
 
 # 🔐 Security Note
 
-The current Docker Compose configuration contains development credentials directly in the Compose file.
-
-For example:
-
-```yaml
-MYSQL_ROOT_PASSWORD: myrootpassword
-```
-
-These credentials are suitable only for local development.
+The Compose stack reads the MySQL root password from the ignored `.env` file.
+Do not commit `.env` or use development credentials in production.
 
 For production deployment, use:
 

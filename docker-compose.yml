@@ -1,14 +1,12 @@
-version: "3.9"
-
 services:
   mysql:
-    image: mysql:latest
+    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     container_name: mysql-url-shortner
 
     restart: always
 
     environment:
-      MYSQL_ROOT_PASSWORD: myrootpassword
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       MYSQL_DATABASE: url_db
 
     ports:
@@ -18,13 +16,13 @@ services:
       - mysql-data:/var/lib/mysql
 
     healthcheck:
-      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost", "-pmyrootpassword" ]
+      test: [ "CMD-SHELL", "mysqladmin ping -h localhost -p\"$${MYSQL_ROOT_PASSWORD}\"" ]
       interval: 10s
       timeout: 5s
       retries: 10
 
   redis:
-    image: redis:latest
+    image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
     container_name: redis-url-shortner
     restart: always
 
@@ -53,7 +51,7 @@ services:
       INSTANCE_NAME: APP-1
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
   app2:
@@ -77,7 +75,7 @@ services:
       INSTANCE_NAME: APP-2
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
 
@@ -102,7 +100,7 @@ services:
       INSTANCE_NAME: APP-3
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
   app4:
@@ -126,7 +124,7 @@ services:
       INSTANCE_NAME: APP-4
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
   app5:
@@ -150,13 +148,13 @@ services:
       INSTANCE_NAME: APP-5
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: myrootpassword
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
 
 
 
   nginx:
-    image: nginx:latest
+    image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
 
     container_name: nginx-load-balancer
 
@@ -174,7 +172,7 @@ services:
       - app5
       
   zookeeper1:
-    image: zookeeper:3.9
+    image: zookeeper:3.9.7@sha256:3b6f2194309c5db3314a1c3a27ac6698b3e1145679983782a9402510b8789086
     container_name: zookeeper-1
 
     restart: always
