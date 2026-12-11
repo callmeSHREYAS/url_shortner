@@ -1,4 +1,4 @@
-package com.shreyas.url_shortner.url.Service;
+package com.shreyas.url_shortner.url.service;
 
 
 import com.shreyas.url_shortner.util.Base62;

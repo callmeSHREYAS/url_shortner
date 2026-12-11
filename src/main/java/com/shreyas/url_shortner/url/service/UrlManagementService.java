@@ -1,4 +1,4 @@
-package com.shreyas.url_shortner.url.Service;
+package com.shreyas.url_shortner.url.service;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -6,7 +6,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.shreyas.url_shortner.url.URL;
+import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.dto.CreateUrlRequest;
 import com.shreyas.url_shortner.url.dto.CreateUrlResponse;
@@ -36,7 +36,7 @@ public class UrlManagementService {
     }
 
     public CreateUrlResponse createUrl(CreateUrlRequest request) {
-        URL url = new URL();
+        Url url = new Url();
         url.setName(request.getName().trim());
         url.setUrl(request.getUrl().trim());
 
@@ -69,7 +69,7 @@ public class UrlManagementService {
     }
 
     public void deleteUrl(Long id) {
-        URL url = urlRepository.findById(id)
+        Url url = urlRepository.findById(id)
                 .orElseThrow(() -> new UrlNotFoundException("URL not found with id " + id));
         redisService.delete(url.getShortCode());
         urlRepository.deleteById(id);

@@ -1,4 +1,4 @@
-package com.shreyas.url_shortner.url.Controller;
+package com.shreyas.url_shortner.url.controller;
 import org.apache.curator.framework.CuratorFramework;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;

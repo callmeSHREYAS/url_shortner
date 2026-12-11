@@ -13,7 +13,7 @@ import jakarta.persistence.Index;
     // A unique index makes short-code redirects fast and prevents duplicate codes.
     @Index(name = "uk_urls_short_code", columnList = "short_code", unique = true)
 })
-public class URL {
+public class Url {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -24,7 +24,7 @@ public class URL {
     @Column(name = "short_code", nullable = false)
     private String shortCode;
 
-    public URL() {
+    public Url() {
     }
 
     public String getShortCode() {

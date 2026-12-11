@@ -1,4 +1,4 @@
-package com.shreyas.url_shortner.url.Controller;
+package com.shreyas.url_shortner.url.controller;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;

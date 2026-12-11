@@ -1,4 +1,4 @@
-package com.shreyas.url_shortner.url.Service;
+package com.shreyas.url_shortner.url.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -13,7 +13,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.shreyas.url_shortner.url.URL;
+import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.dto.CreateUrlRequest;
 import com.shreyas.url_shortner.url.dto.CreateUrlResponse;
@@ -55,7 +55,7 @@ class UrlManagementServiceTest {
         CreateUrlResponse response = urlManagementService.createUrl(request);
 
         assertEquals("abc123", response.shortCode());
-        ArgumentCaptor<URL> savedUrl = ArgumentCaptor.forClass(URL.class);
+        ArgumentCaptor<Url> savedUrl = ArgumentCaptor.forClass(Url.class);
         verify(urlRepository).save(savedUrl.capture());
         assertEquals("Example", savedUrl.getValue().getName());
         assertEquals("https://example.com", savedUrl.getValue().getUrl());

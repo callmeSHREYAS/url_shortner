@@ -2,13 +2,13 @@ package com.shreyas.url_shortner.url.dto;
 
 import org.springframework.stereotype.Component;
 
-import com.shreyas.url_shortner.url.URL;
+import com.shreyas.url_shortner.url.Url;
 
 /** Converts internal JPA entities into stable API DTOs. */
 @Component
 public class UrlDtoMapper {
 
-    public UrlResponse toResponse(URL url) {
+    public UrlResponse toResponse(Url url) {
         return new UrlResponse(
                 url.getId(),
                 url.getName(),

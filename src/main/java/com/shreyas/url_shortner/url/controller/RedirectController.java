@@ -1,4 +1,4 @@
-package com.shreyas.url_shortner.url.Controller;
+package com.shreyas.url_shortner.url.controller;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -11,9 +11,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.shreyas.url_shortner.url.URL;
+import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
-import com.shreyas.url_shortner.url.Service.RedisService;
+import com.shreyas.url_shortner.url.service.RedisService;
 
 @RestController
 public class RedirectController {
@@ -49,7 +49,7 @@ public class RedirectController {
         logger.debug("Cache miss for short code {}", shortCode);
 
         // 2. Cache miss -> Query MySQL; on a miss, cache the sentinel for a short TTL.
-        URL url = urlRepository.findByShortCode(shortCode).orElse(null);
+        Url url = urlRepository.findByShortCode(shortCode).orElse(null);
         if (url == null) {
             redisService.cacheNotFound(shortCode);
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Short URL not found error 2");

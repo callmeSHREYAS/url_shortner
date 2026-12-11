@@ -1,9 +1,9 @@
-package com.shreyas.url_shortner.url.Controller;
+package com.shreyas.url_shortner.url.controller;
 
 import org.springframework.data.domain.Page;
 import org.springframework.web.bind.annotation.*;
 
-import com.shreyas.url_shortner.url.Service.UrlManagementService;
+import com.shreyas.url_shortner.url.service.UrlManagementService;
 import com.shreyas.url_shortner.url.dto.CreateUrlRequest;
 import com.shreyas.url_shortner.url.dto.CreateUrlResponse;
 import com.shreyas.url_shortner.url.dto.UrlResponse;
