@@ -657,7 +657,7 @@ docker logs -f url-shortner-1
 
 # 🧪 Load Testing
 
-The `k6/load-test.js` scenario exercises URL creation, redirects, and paginated listing through Nginx. It creates persistent URL records, so use a non-production environment.
+The k6 scenarios exercise URL creation, redirects, and paginated listing through Nginx. Each successful iteration creates a persistent URL record, so use a non-production environment.
 
 Start the stack:
 
@@ -665,13 +665,29 @@ Start the stack:
 docker compose up --build -d
 ```
 
-Run the load test in the pinned k6 container (no local k6 installation required):
+Run the default load test in the pinned k6 container (no local k6 installation required):
 
 ```bash
 docker compose --profile loadtest run --rm k6
 ```
 
-The default test ramps to 10 virtual users, holds for 30 seconds, then ramps down. Override these values with `K6_VUS` and `K6_DURATION` environment variables. Results include checks for successful create, redirect, and list requests, plus thresholds for failed requests and p95 latency.
+Choose a test by passing its script path:
+
+```bash
+docker compose --profile loadtest run --rm k6 run /scripts/smoke.js
+docker compose --profile loadtest run --rm k6 run /scripts/stress.js
+docker compose --profile loadtest run --rm k6 run /scripts/spike.js
+docker compose --profile loadtest run --rm k6 run /scripts/soak.js
+```
+
+| Test | Profile |
+|---|---|
+| Smoke | 1 virtual user for 30 seconds; checks that create, redirect, and list flows work. |
+| Stress | Gradually increases to 20, 50, 100, then 200 virtual users; each stage defaults to 2 minutes. |
+| Spike | Ramps from 10 to 100 virtual users, holds briefly, then returns to 10 to observe sudden-load recovery. |
+| Soak | Ramps from 10 to 20 virtual users and sustains 20 for 1 hour by default; use 1–3 hours to look for long-running degradation. |
+
+Set `K6_STAGE_DURATION` to change the stress-test stage length and `SOAK_DURATION` to change the soak hold time (for example `SOAK_DURATION=3h`). The existing `K6_VUS` and `K6_DURATION` variables configure the default `load-test.js` profile. Every profile checks for a request failure rate below 1% and p95 latency below 1 second; threshold failures indicate the run did not meet those targets.
 
 See [sample load-test results](./k6/load-test-results.md).
 
@@ -693,7 +709,15 @@ url_shortner/
 ├── .mvn/
 │
 ├── k6/
-│   └── load-test.js
+│   ├── url-workflow.js
+│   ├── load-test.js
+│   ├── smoke.js
+│   ├── stress.js
+│   ├── spike.js
+│   ├── soak.js
+│   ├── url-workflow.js
+│   ├── load-test-results.md
+│   └── collect-app-logs.ps1
 │
 ├── nginx/
 │   └── nginx.conf
