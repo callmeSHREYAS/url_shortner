@@ -1,7 +1,7 @@
 import { runUrlWorkflow, thresholds } from './url-workflow.js';
 
-const peakVus = Number(__ENV.K6_VUS || 10);
-const duration = __ENV.K6_DURATION || '30s';
+const peakVus = Number(__ENV.LOAD_TEST_VUS || 10);
+const duration = __ENV.LOAD_TEST_DURATION || '30s';
 
 export const options = {
   stages: [
