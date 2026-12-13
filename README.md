@@ -37,11 +37,16 @@ The system is designed to handle the high-read traffic pattern normally associat
 * ⚖️ **Nginx** load balancing
 * 📦 Multiple Spring Boot application instances
 * 🚦 IP-based rate limiting for URL creation
+* 👤 Prototype account signup and sign-in
 * 🐳 Fully containerized development environment
 * 🧪 **k6** load-testing setup
 * ❤️ Spring Boot Actuator for monitoring
 * 📄 Pagination for URL listing APIs
 * ✅ Request and URL validation
+
+## Prototype accounts
+
+The app includes email/password signup and sign-in, with passwords stored as BCrypt hashes and no email verification. The browser remembers the signed-in profile in local storage; the backend does not create a session or issue a token. URL APIs remain public and links are shared across users, so these prototype accounts do not provide authorization or private link ownership.
 
 ---
 

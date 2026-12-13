@@ -1,51 +1,263 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>URL Shortener</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fc">
+    <title>Linkora — thoughtful links, made simple</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <section class="auth-screen" id="auth-screen">
+        <aside class="auth-showcase">
+            <a class="brand brand-light" href="/" aria-label="Linkora home">
+                <span class="brand-mark">L</span>
+                <span>linkora</span>
+            </a>
+            <div class="showcase-content">
+                <span class="eyebrow eyebrow-light">YOUR LINKS, IN GOOD COMPANY</span>
+                <h1>Make every link<br>go a little further.</h1>
+                <p>One calm place to create, organize, and share the links that move your work forward.</p>
+                <div class="showcase-card" aria-hidden="true">
+                    <span class="showcase-icon">↗</span>
+                    <div>
+                        <strong>Short links. Big possibilities.</strong>
+                        <span>Clear, memorable, ready to share.</span>
+                    </div>
+                    <span class="showcase-check">✓</span>
+                </div>
+            </div>
+            <span class="showcase-footer">A simpler way to share what matters.</span>
+        </aside>
 
-    <h1>URL Shortener</h1>
+        <main class="auth-main">
+            <div class="auth-mobile-brand">
+                <a class="brand" href="/">
+                    <span class="brand-mark">L</span>
+                    <span>linkora</span>
+                </a>
+            </div>
+            <div class="auth-card">
+                <div id="signin-panel">
+                    <span class="eyebrow">WELCOME BACK</span>
+                    <h2>Sign in to Linkora</h2>
+                    <p class="auth-intro">Pick up where you left off and keep your links moving.</p>
+                    <form id="signin-form" class="auth-form">
+                        <label for="signin-email">Email address</label>
+                        <input id="signin-email" name="email" type="email" autocomplete="email"
+                               placeholder="you@example.com" required>
+                        <label for="signin-password">Password</label>
+                        <input id="signin-password" name="password" type="password"
+                               autocomplete="current-password" placeholder="Enter your password" required>
+                        <div class="auth-feedback" id="signin-feedback" role="alert" aria-live="polite"></div>
+                        <button class="button button-primary button-wide" type="submit">Sign in <span>→</span></button>
+                    </form>
+                    <p class="auth-switch">New to Linkora? <button type="button" class="text-button" data-auth-mode="signup">Create an account</button></p>
+                </div>
 
-    <div class="form">
-        <input id="name" placeholder="Website Name">
+                <div id="signup-panel" hidden>
+                    <span class="eyebrow">A FRESH START</span>
+                    <h2>Create your account</h2>
+                    <p class="auth-intro">It takes a moment. Your next great link is just ahead.</p>
+                    <form id="signup-form" class="auth-form">
+                        <label for="signup-name">Your name</label>
+                        <input id="signup-name" name="displayName" type="text" autocomplete="name"
+                               maxlength="80" placeholder="Sam Rivera" required>
+                        <label for="signup-email">Email address</label>
+                        <input id="signup-email" name="email" type="email" autocomplete="email"
+                               maxlength="254" placeholder="you@example.com" required>
+                        <label for="signup-password">Password</label>
+                        <input id="signup-password" name="password" type="password"
+                               autocomplete="new-password" minlength="8" maxlength="72"
+                               placeholder="At least 8 characters" required>
+                        <div class="auth-feedback" id="signup-feedback" role="alert" aria-live="polite"></div>
+                        <button class="button button-primary button-wide" type="submit">Create account <span>→</span></button>
+                    </form>
+                    <p class="auth-switch">Already have an account? <button type="button" class="text-button" data-auth-mode="signin">Sign in</button></p>
+                </div>
+                <p class="prototype-note">Prototype accounts are not session-protected. Links are shared across users.</p>
+            </div>
+        </main>
+    </section>
 
-        <input id="url" placeholder="https://example.com">
+    <div class="app-shell" id="app-shell" hidden>
+        <aside class="sidebar">
+            <a class="brand" href="/" aria-label="Linkora home">
+                <span class="brand-mark">L</span>
+                <span>linkora</span>
+            </a>
+            <button class="button button-primary create-nav-button" id="create-nav-button" type="button">
+                <span class="button-plus">＋</span> Create new link
+            </button>
+            <span class="nav-label">WORKSPACE</span>
+            <nav class="side-nav" aria-label="Main navigation">
+                <button class="nav-item is-active" type="button" data-view="home">
+                    <span class="nav-icon">⌂</span> Home
+                </button>
+                <button class="nav-item" type="button" data-view="links">
+                    <span class="nav-icon">↗</span> Links
+                </button>
+            </nav>
+            <div class="sidebar-spacer"></div>
+            <div class="sidebar-tip">
+                <span class="tip-spark">✦</span>
+                <strong>Small links, wide open.</strong>
+                <p>Your short links are ready to travel wherever you share them.</p>
+            </div>
+            <div class="sidebar-user">
+                <span class="avatar" id="sidebar-avatar">L</span>
+                <span class="sidebar-user-copy">
+                    <strong id="sidebar-name">Your account</strong>
+                    <span>Linkora account</span>
+                </span>
+                <button class="icon-button" id="signout-button" type="button" aria-label="Sign out" title="Sign out">↪</button>
+            </div>
+        </aside>
 
-        <button onclick="createUrl()">
-            CREATE URL
-        </button>
+        <main class="workspace">
+            <header class="topbar">
+                <div class="search-wrap">
+                    <span class="search-icon" aria-hidden="true">⌕</span>
+                    <input id="links-search" type="search" placeholder="Search your links..." aria-label="Search links">
+                    <kbd>/</kbd>
+                </div>
+                <div class="topbar-right">
+                    <span class="workspace-label"><span class="status-dot"></span> Shared workspace</span>
+                    <button class="avatar avatar-top" id="topbar-avatar" type="button" aria-label="Signed-in account">L</button>
+                </div>
+            </header>
+
+            <div class="page-content">
+                <section class="page-heading">
+                    <div>
+                        <span class="eyebrow" id="page-eyebrow">YOUR LINK WORKSPACE</span>
+                        <h1 id="page-title">Home</h1>
+                        <p id="page-subtitle">A little more clarity for every link you share.</p>
+                    </div>
+                    <button class="button button-primary heading-create" id="heading-create" type="button">
+                        <span class="button-plus">＋</span> Create link
+                    </button>
+                </section>
+
+                <section class="welcome-row" id="welcome-row">
+                    <div>
+                        <span class="welcome-kicker">A GOOD DAY TO SHARE SOMETHING</span>
+                        <h2>Welcome back, <span id="welcome-name">there</span>.</h2>
+                        <p>Bring your next link into focus. Short, clear, and ready to go.</p>
+                    </div>
+                    <div class="welcome-art" aria-hidden="true">
+                        <span class="orbit orbit-one"></span>
+                        <span class="orbit orbit-two"></span>
+                        <span class="art-link">↗</span>
+                        <span class="art-star">✦</span>
+                    </div>
+                </section>
+
+                <section class="stats-grid" id="stats-grid" aria-label="Link overview">
+                    <article class="stat-card">
+                        <span class="stat-label">Total links</span>
+                        <span class="stat-value" id="total-links">—</span>
+                        <span class="stat-caption">in the shared workspace</span>
+                        <span class="stat-icon stat-icon-blue">↗</span>
+                    </article>
+                    <article class="stat-card">
+                        <span class="stat-label">On this page</span>
+                        <span class="stat-value" id="page-links">—</span>
+                        <span class="stat-caption">links ready to explore</span>
+                        <span class="stat-icon stat-icon-violet">▤</span>
+                    </article>
+                    <article class="stat-card">
+                        <span class="stat-label">Short code format</span>
+                        <span class="stat-value">7 <small>chars</small></span>
+                        <span class="stat-caption">case-sensitive Base62</span>
+                        <span class="stat-icon stat-icon-mint">✦</span>
+                    </article>
+                </section>
+
+                <section class="create-card" id="create-section">
+                    <div class="section-title-row">
+                        <div>
+                            <span class="eyebrow">MAKE IT SHAREABLE</span>
+                            <h2>Create a short link</h2>
+                        </div>
+                        <span class="create-decoration" aria-hidden="true">↗</span>
+                    </div>
+                    <form id="create-form" class="create-form">
+                        <label class="field-label" for="url-input">Destination URL</label>
+                        <div class="url-input-wrap">
+                            <span aria-hidden="true">↗</span>
+                            <input id="url-input" name="url" type="url" placeholder="https://your-long-link.com/page"
+                                   maxlength="2048" required>
+                        </div>
+                        <div class="create-bottom-row">
+                            <div class="name-field">
+                                <label class="field-label" for="name-input">Give it a name <span>Optional</span></label>
+                                <input id="name-input" name="name" type="text" maxlength="120"
+                                       placeholder="e.g. Product launch">
+                            </div>
+                            <button class="button button-primary create-submit" id="create-submit" type="submit">
+                                Shorten link <span>→</span>
+                            </button>
+                        </div>
+                    </form>
+                    <div class="created-link" id="created-link" hidden>
+                        <span class="created-check">✓</span>
+                        <div class="created-copy">
+                            <strong>Your short link is ready</strong>
+                            <a id="created-link-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+                        </div>
+                        <button class="button button-soft" id="copy-created-link" type="button">Copy link</button>
+                    </div>
+                </section>
+
+                <section class="links-section">
+                    <div class="links-section-heading">
+                        <div>
+                            <span class="eyebrow" id="links-eyebrow">FRESH FROM YOUR WORKSPACE</span>
+                            <h2 id="links-heading">Your links</h2>
+                        </div>
+                        <button class="text-button view-all-button" id="view-all-button" type="button">View all links <span>→</span></button>
+                    </div>
+                    <div class="prototype-banner" id="prototype-banner" hidden>
+                        <span class="banner-dot"></span>
+                        Prototype mode: accounts are not session-protected and links are shared across users.
+                    </div>
+                    <div class="links-list" id="url-list" aria-live="polite">
+                        <div class="loading-state"><span class="loader"></span> Gathering your links...</div>
+                    </div>
+                    <div class="pagination">
+                        <span id="page-info"></span>
+                        <div>
+                            <button class="button button-soft pagination-button" id="prev-page" type="button">← Previous</button>
+                            <button class="button button-soft pagination-button" id="next-page" type="button">Next →</button>
+                        </div>
+                    </div>
+                </section>
+
+                <footer class="page-footer">
+                    <span>Made for links that go places.</span>
+                    <span>Linkora <span aria-hidden="true">·</span> Shared workspace</span>
+                </footer>
+            </div>
+        </main>
     </div>
-
-    <hr>
-
-    <div class="pagination">
-        <button id="prev-page" type="button">Previous</button>
-        <span id="page-info"></span>
-        <button id="next-page" type="button">Next</button>
-    </div>
-
-    <div id="url-list"></div>
 
     <template id="url-card-template">
-        <div class="card">
-            <h3 class="url-name"></h3>
-            <p>
-                Original:
+        <article class="link-row">
+            <span class="link-row-icon" aria-hidden="true">↗</span>
+            <div class="link-row-main">
+                <strong class="url-name"></strong>
                 <span class="original-url"></span>
-            </p>
-            <p>
-                Short:
-                <a class="short-url" target="_blank" rel="noopener noreferrer"></a>
-            </p>
-            <div class="actions">
-                <button class="delete-btn" type="button">Delete</button>
             </div>
-        </div>
+            <a class="short-url" target="_blank" rel="noopener noreferrer"></a>
+            <div class="link-row-actions">
+                <button class="icon-button copy-btn" type="button" aria-label="Copy short link" title="Copy short link">▢</button>
+                <button class="icon-button delete-btn" type="button" aria-label="Delete link" title="Delete link">×</button>
+            </div>
+        </article>
     </template>
 
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="script.js"></script>
-
 </body>
 </html>

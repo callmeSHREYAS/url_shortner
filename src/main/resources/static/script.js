@@ -1,102 +1,294 @@
-let currentPage = 0;
+const accountStorageKey = "linkora.account";
 const pageSize = 50;
+let currentAccount = null;
+let currentPage = 0;
 let totalPages = 0;
+let totalElements = 0;
+let loadedUrls = [];
+let currentView = "home";
+let toastTimeout;
 
-async function createUrl() {
-    const nameInput = document.getElementById("name");
-    const urlInput = document.getElementById("url");
-    const name = nameInput.value.trim();
-    const url = urlInput.value.trim();
-
-    if (!name || !url) {
-        alert("Fill all fields");
-        return;
+async function requestJson(url, options = {}, fallbackMessage = "Something went wrong.") {
+    let response;
+    try {
+        response = await fetch(url, options);
+    } catch {
+        throw new Error("Could not reach Linkora. Check that the application is running.");
     }
 
-    const response = await fetch("/api/v1/url", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-            name: name,
-            url: url
-        })
-    });
+    let payload = {};
+    try {
+        payload = await response.json();
+    } catch {
+        payload = {};
+    }
 
     if (!response.ok) {
-        if (response.status === 429) {
-            const retryAfter = response.headers.get("Retry-After");
-            alert(`Too many requests. Please try again in ${retryAfter || "a few"} seconds.`);
-            return;
-        }
-
-        alert("URL was not created");
-        return;
+        const validationMessage = payload.errors
+            ? Object.values(payload.errors).join(" ")
+            : "";
+        throw new Error(validationMessage || payload.message || fallbackMessage);
     }
 
-    nameInput.value = "";
-    urlInput.value = "";
+    return payload;
+}
 
-    loadUrls(currentPage);
+function storedAccount() {
+    const serialized = localStorage.getItem(accountStorageKey);
+    if (!serialized) {
+        return null;
+    }
+
+    try {
+        const account = JSON.parse(serialized);
+        if (account && Number.isInteger(account.id) && account.displayName && account.email) {
+            return account;
+        }
+    } catch {
+        localStorage.removeItem(accountStorageKey);
+    }
+
+    return null;
+}
+
+function setAccount(account) {
+    currentAccount = {
+        id: account.id,
+        displayName: account.displayName,
+        email: account.email
+    };
+    localStorage.setItem(accountStorageKey, JSON.stringify(currentAccount));
+    showDashboard();
+}
+
+function showAuth() {
+    document.getElementById("auth-screen").hidden = false;
+    document.getElementById("app-shell").hidden = true;
+}
+
+function showDashboard() {
+    document.getElementById("auth-screen").hidden = true;
+    document.getElementById("app-shell").hidden = false;
+
+    const name = currentAccount.displayName;
+    document.getElementById("sidebar-name").textContent = name;
+    document.getElementById("welcome-name").textContent = name.split(/\s+/)[0];
+    document.getElementById("sidebar-avatar").textContent = name.charAt(0).toUpperCase();
+    document.getElementById("topbar-avatar").textContent = name.charAt(0).toUpperCase();
+    loadUrls();
+}
+
+function setAuthMode(mode) {
+    const signingIn = mode === "signin";
+    document.getElementById("signin-panel").hidden = !signingIn;
+    document.getElementById("signup-panel").hidden = signingIn;
+    document.getElementById("signin-feedback").textContent = "";
+    document.getElementById("signup-feedback").textContent = "";
+}
+
+async function signUp(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submitButton = form.querySelector("button[type=submit]");
+    const feedback = document.getElementById("signup-feedback");
+    const formData = new FormData(form);
+    submitButton.disabled = true;
+    feedback.textContent = "";
+
+    try {
+        const account = await requestJson("/api/v1/auth/signup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                displayName: formData.get("displayName"),
+                email: formData.get("email"),
+                password: formData.get("password")
+            })
+        }, "Your account could not be created.");
+        setAccount(account);
+        form.reset();
+        showToast("Welcome to Linkora. Your account is ready.");
+    } catch (error) {
+        feedback.textContent = error.message;
+    } finally {
+        submitButton.disabled = false;
+    }
+}
+
+async function signIn(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submitButton = form.querySelector("button[type=submit]");
+    const feedback = document.getElementById("signin-feedback");
+    const formData = new FormData(form);
+    submitButton.disabled = true;
+    feedback.textContent = "";
+
+    try {
+        const account = await requestJson("/api/v1/auth/signin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                email: formData.get("email"),
+                password: formData.get("password")
+            })
+        }, "Sign in failed.");
+        setAccount(account);
+        form.reset();
+        showToast(`Welcome back, ${account.displayName.split(/\s+/)[0]}.`);
+    } catch (error) {
+        feedback.textContent = error.message;
+    } finally {
+        submitButton.disabled = false;
+    }
+}
+
+function signOut() {
+    localStorage.removeItem(accountStorageKey);
+    currentAccount = null;
+    loadedUrls = [];
+    showAuth();
+}
+
+function setView(view) {
+    currentView = view;
+    const isHome = view === "home";
+    document.getElementById("welcome-row").hidden = !isHome;
+    document.getElementById("stats-grid").hidden = !isHome;
+    document.getElementById("create-section").hidden = !isHome;
+    document.getElementById("page-eyebrow").textContent = isHome
+        ? "YOUR LINK WORKSPACE"
+        : "EVERY LINK, IN ONE PLACE";
+    document.getElementById("page-title").textContent = isHome ? "Home" : "Your links";
+    document.getElementById("page-subtitle").textContent = isHome
+        ? "A little more clarity for every link you share."
+        : "Browse and manage links in the shared workspace.";
+    document.getElementById("links-eyebrow").textContent = isHome
+        ? "FRESH FROM YOUR WORKSPACE"
+        : "LINK LIBRARY";
+    document.getElementById("links-heading").textContent = isHome ? "Your links" : "All links";
+    document.getElementById("view-all-button").hidden = !isHome;
+    document.getElementById("prototype-banner").hidden = isHome;
+    document.querySelectorAll(".nav-item").forEach(button => {
+        button.classList.toggle("is-active", button.dataset.view === view);
+    });
+    renderUrls();
+}
+
+async function createUrl(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submitButton = document.getElementById("create-submit");
+    const formData = new FormData(form);
+    const name = String(formData.get("name") || "").trim();
+    const url = String(formData.get("url") || "").trim();
+    submitButton.disabled = true;
+
+    try {
+        const response = await requestJson("/api/v1/url", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: name || new URL(url).hostname, url })
+        }, "The link could not be created.");
+        form.reset();
+
+        const shortUrl = new URL(`/${response.shortCode}`, window.location.origin).href;
+        const linkElement = document.getElementById("created-link-url");
+        linkElement.href = shortUrl;
+        linkElement.textContent = shortUrl;
+        document.getElementById("created-link").hidden = false;
+        document.getElementById("copy-created-link").onclick = () => copyLink(shortUrl);
+        showToast("Your short link is ready to share.");
+        currentPage = 0;
+        await loadUrls();
+    } catch (error) {
+        showToast(error.message);
+    } finally {
+        submitButton.disabled = false;
+    }
 }
 
 async function deleteUrl(id) {
-    const response = await fetch(`/api/v1/url/delete/${id}`, {
-        method: "DELETE"
-    });
-
-    if (!response.ok) {
-        alert("URL was not deleted");
+    if (!window.confirm("Delete this short link? This cannot be undone.")) {
         return;
     }
 
-    loadUrls(currentPage);
+    try {
+        await requestJson(`/api/v1/url/delete/${id}`, { method: "DELETE" }, "The link could not be deleted.");
+        showToast("Link deleted.");
+        await loadUrls();
+    } catch (error) {
+        showToast(error.message);
+    }
 }
 
-async function loadUrls(page = 0) {
+async function loadUrls(page = currentPage) {
+    const container = document.getElementById("url-list");
+    container.innerHTML = '<div class="loading-state"><span class="loader"></span> Gathering your links...</div>';
 
-    const response = await fetch(`/api/v1/url?page=${page}&size=${pageSize}`);
-
-    if (!response.ok) {
-        alert("URLs could not be loaded");
-        return;
+    try {
+        const pageData = await requestJson(`/api/v1/url?page=${page}&size=${pageSize}`, {}, "Links could not be loaded.");
+        loadedUrls = Array.isArray(pageData) ? pageData : pageData.content;
+        currentPage = Array.isArray(pageData) ? page : pageData.number;
+        totalPages = Array.isArray(pageData) ? 1 : pageData.totalPages;
+        totalElements = Array.isArray(pageData) ? loadedUrls.length : pageData.totalElements;
+        document.getElementById("total-links").textContent = totalElements.toLocaleString();
+        document.getElementById("page-links").textContent = loadedUrls.length.toLocaleString();
+        renderUrls();
+        updatePagination();
+    } catch (error) {
+        container.innerHTML = "";
+        const message = document.createElement("p");
+        message.className = "empty-state";
+        message.textContent = error.message;
+        container.appendChild(message);
     }
+}
 
-    const pageData = await response.json();
-    const urls = Array.isArray(pageData) ? pageData : pageData.content;
-    currentPage = Array.isArray(pageData) ? page : pageData.number;
-    totalPages = Array.isArray(pageData) ? 1 : pageData.totalPages;
-
+function renderUrls() {
     const container = document.getElementById("url-list");
     const template = document.getElementById("url-card-template");
-
-    if (!container || !template) {
-        console.error("Missing url-list container or url-card-template in index.html");
-        return;
-    }
+    const query = document.getElementById("links-search").value.trim().toLowerCase();
+    const matchingUrls = loadedUrls.filter(url =>
+        `${url.name} ${url.url} ${url.shortCode}`.toLowerCase().includes(query));
+    const visibleUrls = currentView === "home" ? matchingUrls.slice(0, 5) : matchingUrls;
 
     container.innerHTML = "";
-
-    if (!urls.length) {
-        container.textContent = "No URLs found";
+    if (!visibleUrls.length) {
+        const emptyState = document.createElement("div");
+        emptyState.className = "empty-state";
+        const heading = document.createElement("strong");
+        heading.textContent = query ? "No links match that search" : "Your next link starts here";
+        const description = document.createElement("p");
+        description.textContent = query
+            ? "Try another name, destination, or short code."
+            : "Create a short link and it will show up here, ready to share.";
+        emptyState.append(heading, description);
+        if (!query && currentView === "home") {
+            const createButton = document.createElement("button");
+            createButton.className = "button button-primary";
+            createButton.type = "button";
+            createButton.textContent = "Create your first link";
+            createButton.addEventListener("click", () =>
+                document.getElementById("url-input").focus());
+            emptyState.appendChild(createButton);
+        }
+        container.appendChild(emptyState);
         updatePagination();
         return;
     }
 
-    urls.forEach(url => {
+    visibleUrls.forEach(url => {
         const card = template.content.cloneNode(true);
         const shortUrl = new URL(`/${url.shortCode}`, window.location.origin).href;
-
         card.querySelector(".url-name").textContent = url.name;
         card.querySelector(".original-url").textContent = url.url;
 
         const shortUrlLink = card.querySelector(".short-url");
         shortUrlLink.href = shortUrl;
         shortUrlLink.textContent = shortUrl;
-
+        card.querySelector(".copy-btn").addEventListener("click", () => copyLink(shortUrl));
         card.querySelector(".delete-btn").addEventListener("click", () => deleteUrl(url.id));
-
         container.appendChild(card);
     });
 
@@ -107,20 +299,76 @@ function updatePagination() {
     const prevButton = document.getElementById("prev-page");
     const nextButton = document.getElementById("next-page");
     const pageInfo = document.getElementById("page-info");
+    const pagination = document.querySelector(".pagination");
+    const isHome = currentView === "home";
 
-    if (!prevButton || !nextButton || !pageInfo) {
-        return;
-    }
-
+    pagination.hidden = isHome || Boolean(document.getElementById("links-search").value.trim());
     prevButton.disabled = currentPage <= 0;
     nextButton.disabled = totalPages === 0 || currentPage >= totalPages - 1;
     pageInfo.textContent = totalPages === 0
-        ? "Page 0 of 0"
+        ? "No pages"
         : `Page ${currentPage + 1} of ${totalPages}`;
 }
 
-window.onload = () => {
+async function copyLink(link) {
+    try {
+        await navigator.clipboard.writeText(link);
+        showToast("Short link copied.");
+    } catch {
+        showToast("Could not copy the link. You can copy it from the link list.");
+    }
+}
+
+function showToast(message) {
+    const toast = document.getElementById("toast");
+    toast.textContent = message;
+    toast.classList.add("is-visible");
+    window.clearTimeout(toastTimeout);
+    toastTimeout = window.setTimeout(() => toast.classList.remove("is-visible"), 3200);
+}
+
+function initialize() {
+    document.querySelectorAll("[data-auth-mode]").forEach(button => {
+        button.addEventListener("click", () => setAuthMode(button.dataset.authMode));
+    });
+    document.getElementById("signin-form").addEventListener("submit", signIn);
+    document.getElementById("signup-form").addEventListener("submit", signUp);
+    document.getElementById("create-form").addEventListener("submit", createUrl);
+    document.getElementById("signout-button").addEventListener("click", signOut);
+    document.querySelectorAll(".nav-item").forEach(button => {
+        button.addEventListener("click", () => setView(button.dataset.view));
+    });
+    document.getElementById("create-nav-button").addEventListener("click", () => {
+        setView("home");
+        document.getElementById("url-input").focus();
+    });
+    document.getElementById("heading-create").addEventListener("click", () => {
+        setView("home");
+        document.getElementById("url-input").focus();
+    });
+    document.getElementById("view-all-button").addEventListener("click", () => setView("links"));
     document.getElementById("prev-page").addEventListener("click", () => loadUrls(currentPage - 1));
     document.getElementById("next-page").addEventListener("click", () => loadUrls(currentPage + 1));
-    loadUrls();
-};
+    document.getElementById("links-search").addEventListener("input", event => {
+        if (event.currentTarget.value.trim()) {
+            setView("links");
+        } else {
+            renderUrls();
+        }
+    });
+    document.addEventListener("keydown", event => {
+        if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+            event.preventDefault();
+            document.getElementById("links-search").focus();
+        }
+    });
+
+    currentAccount = storedAccount();
+    if (currentAccount) {
+        showDashboard();
+    } else {
+        showAuth();
+    }
+}
+
+window.addEventListener("DOMContentLoaded", initialize);

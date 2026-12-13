@@ -57,7 +57,7 @@ public class UrlManagementService {
             throw new InvalidUrlPaginationException("Size must be between 1 and " + MAX_PAGE_SIZE);
         }
 
-        return urlRepository.findAll(PageRequest.of(page, size, Sort.by("id").ascending()))
+        return urlRepository.findAll(PageRequest.of(page, size, Sort.by("id").descending()))
                 .map(urlDtoMapper::toResponse);
     }
 
