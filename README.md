@@ -17,7 +17,7 @@ For example:
 ```text
 https://www.example.com/very/long/url/path
                     ↓
-             http://localhost:8081/aB91xZ
+             http://localhost:8081/aB91xZ7
 ```
 
 When a user accesses the short URL, the service resolves the short code and redirects them to the original URL.
@@ -28,7 +28,7 @@ The system is designed to handle the high-read traffic pattern normally associat
 
 # ✨ Features
 
-* 🔗 Short URL generation using **Base62 encoding**
+* 🔗 Seven-character Base62 short codes with keyed scrambling to make sequential IDs non-obvious
 * 🆔 Distributed ID allocation using **Apache ZooKeeper**
 * ⚡ **Redis** caching for fast URL resolution
 * 🚫 Negative caching for invalid short codes
@@ -107,7 +107,8 @@ Spring Boot
    │
    ├── Request ID from ZooKeeper
    │
-   ├── Base62 Encode ID
+   ├── Scramble ID with shared secret
+   ├── Base62 Encode to 7 characters
    │
    ├── Store URL in MySQL
    │
@@ -130,7 +131,7 @@ Response:
 
 ```json
 {
-  "shortCode": "aB91xZ"
+  "shortCode": "aB91xZ7"
 }
 ```
 
@@ -441,7 +442,7 @@ Response:
 
 ```json
 {
-  "shortCode": "aB91xZ"
+  "shortCode": "aB91xZ7"
 }
 ```
 
@@ -456,7 +457,7 @@ GET /{shortCode}
 Example:
 
 ```text
-http://localhost:8081/aB91xZ
+http://localhost:8081/aB91xZ7
 ```
 
 The server resolves the short code and redirects the client to the original URL.
@@ -558,6 +559,7 @@ Copy-Item .env.example .env
 ```
 
 Edit `.env` before starting the stack. The file is ignored by Git.
+Set `SHORT_CODE_SECRET` to a unique random value of at least 32 bytes. Use the same value for every application instance and keep it stable; it is required to generate new codes.
 
 ```bash
 docker compose up --build

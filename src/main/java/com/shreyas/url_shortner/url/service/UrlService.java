@@ -1,17 +1,19 @@
 package com.shreyas.url_shortner.url.service;
 
 
-import com.shreyas.url_shortner.util.Base62;
-
 import org.springframework.stereotype.Service;
+
+import com.shreyas.url_shortner.util.ShortCodeCodec;
 
 @Service
 public class UrlService {
 
     private final ZooKeeperService zooKeeperService;
+    private final ShortCodeCodec shortCodeCodec;
 
-    public UrlService(ZooKeeperService zooKeeperService) {
+    public UrlService(ZooKeeperService zooKeeperService, ShortCodeCodec shortCodeCodec) {
         this.zooKeeperService = zooKeeperService;
+        this.shortCodeCodec = shortCodeCodec;
     }
 
     public String generateShortCode(String url) {
@@ -23,7 +25,6 @@ public class UrlService {
             throw new RuntimeException("Failed to get counter from ZooKeeper", e);
         }
 
-        // Convert number into Base62 string
-        return Base62.encode(id);
+        return shortCodeCodec.encodeId(id);
     }
 }
