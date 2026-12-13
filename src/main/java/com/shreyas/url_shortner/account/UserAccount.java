@@ -9,8 +9,8 @@ import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 @Entity
-@Table(name = "app_users", indexes = {
-        @Index(name = "uk_app_users_email", columnList = "email", unique = true)
+@Table(name = "users", indexes = {
+        @Index(name = "uk_users_email", columnList = "email", unique = true)
 })
 public class UserAccount {
     @Id
