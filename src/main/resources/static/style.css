@@ -12,8 +12,22 @@
     --shadow: 0 14px 40px rgba(34, 52, 94, 0.07);
 }
 
+.url-meta {
+    color: #a1aabc;
+    font-size: 9px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 * {
     box-sizing: border-box;
+}
+
+.nav-item[data-view="deleted"] {
+    font-size: 0;
+    padding: 0;
+    width: 34px;
 }
 
 body {
@@ -348,16 +362,6 @@ input::placeholder {
     color: var(--muted);
     font-size: 13px;
     margin: 24px 0 0;
-    text-align: center;
-}
-
-.prototype-note {
-    border-top: 1px solid var(--line);
-    color: #929cb0;
-    font-size: 11px;
-    line-height: 1.6;
-    margin: 32px 0 0;
-    padding-top: 16px;
     text-align: center;
 }
 
@@ -881,15 +885,14 @@ input::placeholder {
 
 .create-bottom-row {
     align-items: end;
-    display: flex;
-    gap: 15px;
-    justify-content: space-between;
+    display: grid;
+    gap: 13px;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr) auto;
     margin-top: 14px;
 }
 
 .name-field {
-    flex: 1;
-    max-width: 450px;
+    min-width: 0;
 }
 
 .name-field input {
@@ -963,26 +966,6 @@ input::placeholder {
     font-size: 11px;
 }
 
-.prototype-banner {
-    align-items: center;
-    background: #fffaf0;
-    border: 1px solid #f3e8cd;
-    border-radius: 8px;
-    color: #8b744b;
-    display: flex;
-    font-size: 10px;
-    gap: 8px;
-    margin-bottom: 10px;
-    padding: 9px 12px;
-}
-
-.banner-dot {
-    background: #d69a35;
-    flex: 0 0 auto;
-    height: 6px;
-    width: 6px;
-}
-
 .links-list {
     background: white;
     border: 1px solid var(--line);
@@ -995,7 +978,7 @@ input::placeholder {
     border-bottom: 1px solid #edf0f5;
     display: grid;
     gap: 12px;
-    grid-template-columns: 35px minmax(130px, 1fr) minmax(140px, 0.75fr) 70px;
+    grid-template-columns: 35px minmax(130px, 1fr) minmax(140px, 0.75fr) 100px;
     min-height: 76px;
     padding: 12px 16px;
 }
@@ -1174,7 +1157,7 @@ input::placeholder {
     }
 
     .link-row {
-        grid-template-columns: 35px minmax(100px, 1fr) minmax(120px, 0.8fr) 64px;
+        grid-template-columns: 35px minmax(100px, 1fr) minmax(120px, 0.8fr) 94px;
     }
 }
 
@@ -1351,7 +1334,7 @@ input::placeholder {
 
     .create-bottom-row {
         align-items: stretch;
-        flex-direction: column;
+        grid-template-columns: 1fr;
     }
 
     .name-field {
@@ -1364,7 +1347,7 @@ input::placeholder {
 
     .link-row {
         gap: 8px;
-        grid-template-columns: 30px minmax(0, 1fr) 60px;
+        grid-template-columns: 30px minmax(0, 1fr) 82px;
         padding: 11px;
     }
 
@@ -1387,9 +1370,10 @@ input::placeholder {
         grid-row: 2;
     }
 
-    .prototype-banner {
-        align-items: flex-start;
-        line-height: 1.5;
+    .restore-btn {
+        font-size: 10px;
+        min-height: 30px;
+        padding: 0 8px;
     }
 
     .page-footer {

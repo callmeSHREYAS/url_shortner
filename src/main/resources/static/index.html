@@ -75,7 +75,6 @@
                     </form>
                     <p class="auth-switch">Already have an account? <button type="button" class="text-button" data-auth-mode="signin">Sign in</button></p>
                 </div>
-                <p class="prototype-note">Prototype accounts are not session-protected. Links are shared across users.</p>
             </div>
         </main>
     </section>
@@ -96,6 +95,10 @@
                 </button>
                 <button class="nav-item" type="button" data-view="links">
                     <span class="nav-icon">↗</span> Links
+                </button>
+                <button class="nav-item" type="button" data-view="deleted"
+                        aria-label="Recently deleted" title="Recently deleted">
+                    <span class="nav-icon">⌫</span> Recently deleted
                 </button>
             </nav>
             <div class="sidebar-spacer"></div>
@@ -122,7 +125,7 @@
                     <kbd>/</kbd>
                 </div>
                 <div class="topbar-right">
-                    <span class="workspace-label"><span class="status-dot"></span> Shared workspace</span>
+                    <span class="workspace-label"><span class="status-dot"></span> Private workspace</span>
                     <button class="avatar avatar-top" id="topbar-avatar" type="button" aria-label="Signed-in account">L</button>
                 </div>
             </header>
@@ -157,7 +160,7 @@
                     <article class="stat-card">
                         <span class="stat-label">Total links</span>
                         <span class="stat-value" id="total-links">—</span>
-                        <span class="stat-caption">in the shared workspace</span>
+                        <span class="stat-caption">owned by your account</span>
                         <span class="stat-icon stat-icon-blue">↗</span>
                     </article>
                     <article class="stat-card">
@@ -195,6 +198,15 @@
                                 <input id="name-input" name="name" type="text" maxlength="120"
                                        placeholder="e.g. Product launch">
                             </div>
+                            <div class="name-field">
+                                <label class="field-label" for="alias-input">Custom alias <span>Optional</span></label>
+                                <input id="alias-input" name="customAlias" type="text" maxlength="32"
+                                       pattern="[A-Za-z0-9]{3,32}" placeholder="launch2026">
+                            </div>
+                            <div class="name-field">
+                                <label class="field-label" for="expires-at-input">Expires at <span>Optional</span></label>
+                                <input id="expires-at-input" name="expiresAt" type="datetime-local">
+                            </div>
                             <button class="button button-primary create-submit" id="create-submit" type="submit">
                                 Shorten link <span>→</span>
                             </button>
@@ -218,10 +230,6 @@
                         </div>
                         <button class="text-button view-all-button" id="view-all-button" type="button">View all links <span>→</span></button>
                     </div>
-                    <div class="prototype-banner" id="prototype-banner" hidden>
-                        <span class="banner-dot"></span>
-                        Prototype mode: accounts are not session-protected and links are shared across users.
-                    </div>
                     <div class="links-list" id="url-list" aria-live="polite">
                         <div class="loading-state"><span class="loader"></span> Gathering your links...</div>
                     </div>
@@ -236,7 +244,7 @@
 
                 <footer class="page-footer">
                     <span>Made for links that go places.</span>
-                    <span>Linkora <span aria-hidden="true">·</span> Shared workspace</span>
+                    <span>Linkora <span aria-hidden="true">·</span> Private workspace</span>
                 </footer>
             </div>
         </main>
@@ -248,11 +256,13 @@
             <div class="link-row-main">
                 <strong class="url-name"></strong>
                 <span class="original-url"></span>
+                <span class="url-meta"></span>
             </div>
             <a class="short-url" target="_blank" rel="noopener noreferrer"></a>
             <div class="link-row-actions">
                 <button class="icon-button copy-btn" type="button" aria-label="Copy short link" title="Copy short link">▢</button>
                 <button class="icon-button delete-btn" type="button" aria-label="Delete link" title="Delete link">×</button>
+                <button class="button button-soft restore-btn" type="button">Restore</button>
             </div>
         </article>
     </template>

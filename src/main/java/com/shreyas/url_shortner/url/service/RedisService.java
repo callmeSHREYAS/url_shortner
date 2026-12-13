@@ -1,11 +1,10 @@
 package com.shreyas.url_shortner.url.service;
 
 import java.time.Duration;
-import java.util.concurrent.TimeUnit;
+import java.time.Instant;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.stereotype.Service;
 
 @Service
 public class RedisService {
@@ -14,12 +13,40 @@ public class RedisService {
     public static final String NOT_FOUND = "__NOT_FOUND__";
 
     private static final Duration NOT_FOUND_TTL = Duration.ofSeconds(30);
+    private static final Duration MAX_URL_TTL = Duration.ofHours(1);
 
-    @Autowired
-    private RedisTemplate<String, String> redisTemplate;
+    private final RedisTemplate<String, String> redisTemplate;
+
+    public RedisService(RedisTemplate<String, String> redisTemplate) {
+        this.redisTemplate = redisTemplate;
+    }
+
+    public void save(String key, String value, Duration ttl) {
+        if (ttl.isZero() || ttl.isNegative()) {
+            throw new IllegalArgumentException("Cache TTL must be positive");
+        }
+        redisTemplate.opsForValue().set(key, value, ttl);
+    }
 
     public void save(String key, String value) {
-        redisTemplate.opsForValue().set(key, value, 1, TimeUnit.HOURS);
+        save(key, value, MAX_URL_TTL);
+    }
+
+    public void saveUrl(String key, String value, Instant expiresAt) {
+        Duration ttl = MAX_URL_TTL;
+        if (expiresAt != null) {
+            Duration untilExpiry = Duration.between(Instant.now(), expiresAt);
+            if (untilExpiry.isNegative() || untilExpiry.isZero()) {
+                return;
+            }
+            if (untilExpiry.compareTo(ttl) < 0) {
+                ttl = untilExpiry;
+            }
+        }
+
+        if (ttl.toMillis() > 0) {
+            save(key, value, ttl);
+        }
     }
 
     public void cacheNotFound(String key) {

@@ -37,16 +37,23 @@ The system is designed to handle the high-read traffic pattern normally associat
 * ⚖️ **Nginx** load balancing
 * 📦 Multiple Spring Boot application instances
 * 🚦 IP-based rate limiting for URL creation
-* 👤 Prototype account signup and sign-in
+* 👤 Email/password accounts with shared server-side sessions
+* 🔒 URLs scoped to their signed-in owner
+* ✨ Optional custom aliases and expiration timestamps
+* ♻️ Soft deletion, restoration, and reserved deleted codes
 * 🐳 Fully containerized development environment
 * 🧪 **k6** load-testing setup
 * ❤️ Spring Boot Actuator for monitoring
 * 📄 Pagination for URL listing APIs
 * ✅ Request and URL validation
 
-## Prototype accounts
+## Accounts and link ownership
 
-The app includes email/password signup and sign-in, with passwords stored as BCrypt hashes and no email verification. The browser remembers the signed-in profile in local storage; the backend does not create a session or issue a token. URL APIs remain public and links are shared across users, so these prototype accounts do not provide authorization or private link ownership.
+The app includes email/password signup and sign-in with BCrypt-hashed passwords and no email verification. It uses server-side sessions stored in Redis, shared by all five application instances; no JWT is issued. URL management APIs require a signed-in session and only expose links owned by that account. Redirects remain public.
+
+New links can use an optional 3–32 character alphanumeric alias and an optional expiry time. Deleting a link marks it inactive and evicts its Redis cache entry; its unique code stays reserved. Deleted links can be restored unless they have expired. Redis caches active links for at most one hour, shortened to the remaining time until expiry.
+
+The V4 migration preserves existing URLs and redirects. URLs created before accounts existed have a null owner and are intentionally not listed or manageable by an account; their codes remain reserved.
 
 ---
 
@@ -366,6 +373,8 @@ Redis
 Original URL
 ```
 
+Active link entries are cached for at most one hour. If a link has an expiry time, its cache TTL is capped at the remaining time until expiry so cached redirects cannot outlive the link.
+
 This reduces repeated database queries.
 
 ---
@@ -427,7 +436,20 @@ This helps prevent excessive URL creation requests from a single client.
 
 # 🌐 API
 
+## Accounts
+
+```http
+POST /api/v1/auth/signup
+POST /api/v1/auth/signin
+GET  /api/v1/auth/session
+POST /api/v1/auth/signout
+```
+
+Signup and sign-in set an HTTP-only server-side session cookie. Session data is stored in Redis so any application instance can handle the next request.
+
 ## Create Short URL
+
+Requires a signed-in session cookie.
 
 ```http
 POST /api/v1/url
@@ -439,15 +461,19 @@ Request:
 ```json
 {
   "name": "Google",
-  "url": "https://www.google.com"
+  "url": "https://www.google.com",
+  "customAlias": "googlehome",
+  "expiresAt": "2026-12-31T23:59:59Z"
 }
 ```
+
+`customAlias` and `expiresAt` are optional. Aliases must be 3–32 ASCII letters or numbers and are unique case-sensitively. The `instance` and `zookeeper` aliases are reserved by application routes. Omit the alias to get a generated seven-character code; omit expiry for a link that does not expire.
 
 Response:
 
 ```json
 {
-  "shortCode": "aB91xZ7"
+  "shortCode": "googlehome"
 }
 ```
 
@@ -470,6 +496,8 @@ The server resolves the short code and redirects the client to the original URL.
 ---
 
 ## Get URLs
+
+Requires a signed-in session and returns only active links owned by that account.
 
 ```http
 GET /api/v1/url?page=0&size=50
@@ -499,13 +527,24 @@ GET /api/v1/url/id/100
 
 ---
 
-## Delete URL
+## Recently deleted URLs
+
+```http
+GET /api/v1/url/deleted?page=0&size=50
+```
+
+Returns the signed-in account's soft-deleted links.
+
+---
+
+## Delete and restore URL
 
 ```http
 DELETE /api/v1/url/delete/{id}
+POST /api/v1/url/restore/{id}
 ```
 
-The corresponding cached mapping is removed along with the database record.
+Delete sets `is_active=false` and removes the Redis cache entry; it does not remove the row or release its short code. Restore sets `is_active=true` and clears any cached miss. Expired links cannot be restored.
 
 ---
 
@@ -518,6 +557,7 @@ The corresponding cached mapping is removed along with the database record.
 | **Spring Data JPA**      | Database persistence            |
 | **MySQL**                | Persistent storage              |
 | **Redis**                | Caching                         |
+| **Spring Session**       | Shared server-side sessions     |
 | **Apache ZooKeeper**     | Distributed coordination        |
 | **Nginx**                | Reverse proxy / load balancing  |
 | **Docker**               | Containerization                |
@@ -695,6 +735,8 @@ docker compose --profile loadtest run --rm k6 run /scripts/soak.js
 | Soak | Ramps from 10 to 20 virtual users and sustains 20 for 1 hour by default; use 1–3 hours to look for long-running degradation. |
 
 Set `K6_STAGE_DURATION` to change the stress-test stage length and `SOAK_DURATION` to change the soak hold time (for example `SOAK_DURATION=3h`). The existing `K6_VUS` and `K6_DURATION` variables configure the default `load-test.js` profile. Every profile checks for a request failure rate below 1% and p95 latency below 1 second; threshold failures indicate the run did not meet those targets.
+
+Each k6 run creates a dedicated account during setup and shares its Redis-backed session cookie across virtual users, so the authenticated URL APIs are exercised. The test account remains in the local database.
 
 See [sample load-test results](./k6/load-test-results.md).
 
@@ -874,7 +916,7 @@ The current project demonstrates several distributed-system concepts, but there 
 * [ ] Move credentials to environment variables
 * [ ] Secrets management
 * [ ] HTTPS
-* [ ] API authentication
+* [x] Account signup/sign-in with shared server-side sessions and owner-scoped links
 * [ ] Better proxy-aware IP handling
 * [ ] Stronger request validation
 

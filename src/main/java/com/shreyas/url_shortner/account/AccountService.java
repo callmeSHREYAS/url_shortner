@@ -48,6 +48,15 @@ public class AccountService {
         return toResponse(account);
     }
 
+    @Transactional(readOnly = true)
+    public AccountResponse getAccount(Long id) {
+        return accountRepository.findById(id)
+                .map(this::toResponse)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Your sign-in has expired. Please sign in again."));
+    }
+
     private String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
     }

@@ -1,5 +1,8 @@
 package com.shreyas.url_shortner.url;
 
+import java.time.Instant;
+
+import com.shreyas.url_shortner.account.UserAccount;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -7,6 +10,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Column;
 import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.PrePersist;
 
 @Entity
 @Table(name = "urls", indexes = {
@@ -20,6 +27,7 @@ public class Url {
     private Long id;
 
     private String name;
+    @Column(name = "long_url", length = 2048)
     private String url;
     @Column(
         name = "short_code",
@@ -28,7 +36,27 @@ public class Url {
     )
     private String shortCode;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id")
+    private UserAccount owner;
+
+    @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "datetime(6)")
+    private Instant createdAt;
+
+    @Column(name = "expires_at", columnDefinition = "datetime(6)")
+    private Instant expiresAt;
+
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;
+
     public Url() {
+    }
+
+    @PrePersist
+    void setCreatedAtIfMissing() {
+        if (createdAt == null) {
+            createdAt = Instant.now();
+        }
     }
 
     public String getShortCode() {
@@ -61,6 +89,34 @@ public class Url {
 
     public void setUrl(String url) {
         this.url = url;
+    }
+
+    public UserAccount getOwner() {
+        return owner;
+    }
+
+    public void setOwner(UserAccount owner) {
+        this.owner = owner;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
     }
 
 }

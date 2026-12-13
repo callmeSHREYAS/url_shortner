@@ -3,13 +3,53 @@ import { check, sleep } from 'k6';
 
 const baseUrl = (__ENV.BASE_URL || 'http://localhost:8081').replace(/\/+$/, '');
 const targetUrl = __ENV.TARGET_URL || 'https://example.com/k6-load-test';
+let sessionInitialized = false;
 
 export const thresholds = {
   http_req_failed: ['rate<0.01'],
   http_req_duration: ['p(95)<1000'],
 };
 
-export function runUrlWorkflow() {
+export function setupLoadTest() {
+  const email = `k6-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}@example.test`;
+  const response = http.post(
+    `${baseUrl}/api/v1/auth/signup`,
+    JSON.stringify({
+      displayName: 'k6 Load Test',
+      email,
+      password: 'K6Run-Only-NotARealSecret-123!',
+    }),
+    { headers: { 'Content-Type': 'application/json' } },
+  );
+
+  if (response.status !== 201) {
+    throw new Error(`Could not create the load-test account (HTTP ${response.status})`);
+  }
+
+  const cookies = response.cookies || {};
+  const cookieNames = Object.keys(cookies);
+  const sessionCookie = cookieNames.length > 0 && cookies[cookieNames[0]].length > 0
+    ? cookies[cookieNames[0]][0]
+    : null;
+  if (!sessionCookie) {
+    throw new Error('Signup did not return a session cookie for the load test');
+  }
+
+  return {
+    cookieName: cookieNames[0],
+    cookieValue: sessionCookie.value,
+  };
+}
+
+export function runUrlWorkflow(session) {
+  if (!sessionInitialized) {
+    if (!session || !session.cookieName || !session.cookieValue) {
+      throw new Error('The load-test session was not initialized');
+    }
+    http.cookieJar().set(baseUrl, session.cookieName, session.cookieValue);
+    sessionInitialized = true;
+  }
+
   const createResponse = http.post(
     `${baseUrl}/api/v1/url`,
     JSON.stringify({

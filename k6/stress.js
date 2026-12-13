@@ -1,4 +1,4 @@
-import { runUrlWorkflow, thresholds } from './url-workflow.js';
+import { runUrlWorkflow, setupLoadTest, thresholds } from './url-workflow.js';
 
 const stageDuration = __ENV.K6_STAGE_DURATION || '2m';
 
@@ -13,6 +13,10 @@ export const options = {
   thresholds,
 };
 
-export default function () {
-  runUrlWorkflow();
+export function setup() {
+  return setupLoadTest();
+}
+
+export default function (session) {
+  runUrlWorkflow(session);
 }

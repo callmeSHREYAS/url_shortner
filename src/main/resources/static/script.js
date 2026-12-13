@@ -1,4 +1,3 @@
-const accountStorageKey = "linkora.account";
 const pageSize = 50;
 let currentAccount = null;
 let currentPage = 0;
@@ -11,7 +10,7 @@ let toastTimeout;
 async function requestJson(url, options = {}, fallbackMessage = "Something went wrong.") {
     let response;
     try {
-        response = await fetch(url, options);
+        response = await fetch(url, { credentials: "same-origin", ...options });
     } catch {
         throw new Error("Could not reach Linkora. Check that the application is running.");
     }
@@ -33,31 +32,9 @@ async function requestJson(url, options = {}, fallbackMessage = "Something went 
     return payload;
 }
 
-function storedAccount() {
-    const serialized = localStorage.getItem(accountStorageKey);
-    if (!serialized) {
-        return null;
-    }
-
-    try {
-        const account = JSON.parse(serialized);
-        if (account && Number.isInteger(account.id) && account.displayName && account.email) {
-            return account;
-        }
-    } catch {
-        localStorage.removeItem(accountStorageKey);
-    }
-
-    return null;
-}
-
 function setAccount(account) {
-    currentAccount = {
-        id: account.id,
-        displayName: account.displayName,
-        email: account.email
-    };
-    localStorage.setItem(accountStorageKey, JSON.stringify(currentAccount));
+    currentAccount = account;
+    currentPage = 0;
     showDashboard();
 }
 
@@ -143,36 +120,54 @@ async function signIn(event) {
     }
 }
 
-function signOut() {
-    localStorage.removeItem(accountStorageKey);
-    currentAccount = null;
-    loadedUrls = [];
-    showAuth();
+async function signOut() {
+    try {
+        await requestJson("/api/v1/auth/signout", { method: "POST" }, "Could not sign out.");
+        currentAccount = null;
+        loadedUrls = [];
+        showAuth();
+    } catch (error) {
+        showToast(error.message);
+    }
 }
 
 function setView(view) {
+    const changed = currentView !== view;
     currentView = view;
     const isHome = view === "home";
+    const isDeleted = view === "deleted";
+
     document.getElementById("welcome-row").hidden = !isHome;
     document.getElementById("stats-grid").hidden = !isHome;
     document.getElementById("create-section").hidden = !isHome;
     document.getElementById("page-eyebrow").textContent = isHome
         ? "YOUR LINK WORKSPACE"
-        : "EVERY LINK, IN ONE PLACE";
-    document.getElementById("page-title").textContent = isHome ? "Home" : "Your links";
+        : isDeleted ? "RECOVERY" : "EVERY LINK, IN ONE PLACE";
+    document.getElementById("page-title").textContent = isHome
+        ? "Home"
+        : isDeleted ? "Recently deleted" : "Your links";
     document.getElementById("page-subtitle").textContent = isHome
         ? "A little more clarity for every link you share."
-        : "Browse and manage links in the shared workspace.";
+        : isDeleted
+            ? "Restore a link when you need it. Deleted codes stay reserved."
+            : "Browse and manage the links owned by your account.";
     document.getElementById("links-eyebrow").textContent = isHome
         ? "FRESH FROM YOUR WORKSPACE"
-        : "LINK LIBRARY";
-    document.getElementById("links-heading").textContent = isHome ? "Your links" : "All links";
+        : isDeleted ? "KEPT SAFE FOR RECOVERY" : "LINK LIBRARY";
+    document.getElementById("links-heading").textContent = isHome
+        ? "Your links"
+        : isDeleted ? "Deleted links" : "All links";
     document.getElementById("view-all-button").hidden = !isHome;
-    document.getElementById("prototype-banner").hidden = isHome;
     document.querySelectorAll(".nav-item").forEach(button => {
         button.classList.toggle("is-active", button.dataset.view === view);
     });
-    renderUrls();
+
+    if (changed) {
+        currentPage = 0;
+        loadUrls(0);
+    } else {
+        renderUrls();
+    }
 }
 
 async function createUrl(event) {
@@ -182,13 +177,21 @@ async function createUrl(event) {
     const formData = new FormData(form);
     const name = String(formData.get("name") || "").trim();
     const url = String(formData.get("url") || "").trim();
+    const customAlias = String(formData.get("customAlias") || "").trim();
+    const expiryValue = String(formData.get("expiresAt") || "");
     submitButton.disabled = true;
 
     try {
+        const expiresAt = expiryValue ? new Date(expiryValue).toISOString() : null;
         const response = await requestJson("/api/v1/url", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: name || new URL(url).hostname, url })
+            body: JSON.stringify({
+                name: name || new URL(url).hostname,
+                url,
+                customAlias: customAlias || null,
+                expiresAt
+            })
         }, "The link could not be created.");
         form.reset();
 
@@ -200,7 +203,7 @@ async function createUrl(event) {
         document.getElementById("copy-created-link").onclick = () => copyLink(shortUrl);
         showToast("Your short link is ready to share.");
         currentPage = 0;
-        await loadUrls();
+        await loadUrls(0);
     } catch (error) {
         showToast(error.message);
     } finally {
@@ -209,14 +212,24 @@ async function createUrl(event) {
 }
 
 async function deleteUrl(id) {
-    if (!window.confirm("Delete this short link? This cannot be undone.")) {
+    if (!window.confirm("Move this link to Recently deleted? Its code will stay reserved.")) {
         return;
     }
 
     try {
         await requestJson(`/api/v1/url/delete/${id}`, { method: "DELETE" }, "The link could not be deleted.");
-        showToast("Link deleted.");
-        await loadUrls();
+        showToast("Link moved to Recently deleted.");
+        await loadUrls(currentPage);
+    } catch (error) {
+        showToast(error.message);
+    }
+}
+
+async function restoreUrl(id) {
+    try {
+        await requestJson(`/api/v1/url/restore/${id}`, { method: "POST" }, "The link could not be restored.");
+        showToast("Link restored.");
+        await loadUrls(currentPage);
     } catch (error) {
         showToast(error.message);
     }
@@ -225,9 +238,10 @@ async function deleteUrl(id) {
 async function loadUrls(page = currentPage) {
     const container = document.getElementById("url-list");
     container.innerHTML = '<div class="loading-state"><span class="loader"></span> Gathering your links...</div>';
+    const endpoint = currentView === "deleted" ? "/api/v1/url/deleted" : "/api/v1/url";
 
     try {
-        const pageData = await requestJson(`/api/v1/url?page=${page}&size=${pageSize}`, {}, "Links could not be loaded.");
+        const pageData = await requestJson(`${endpoint}?page=${page}&size=${pageSize}`, {}, "Links could not be loaded.");
         loadedUrls = Array.isArray(pageData) ? pageData : pageData.content;
         currentPage = Array.isArray(pageData) ? page : pageData.number;
         totalPages = Array.isArray(pageData) ? 1 : pageData.totalPages;
@@ -245,10 +259,16 @@ async function loadUrls(page = currentPage) {
     }
 }
 
+function formatLinkDate(value) {
+    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
+        .format(new Date(value));
+}
+
 function renderUrls() {
     const container = document.getElementById("url-list");
     const template = document.getElementById("url-card-template");
     const query = document.getElementById("links-search").value.trim().toLowerCase();
+    const isDeleted = currentView === "deleted";
     const matchingUrls = loadedUrls.filter(url =>
         `${url.name} ${url.url} ${url.shortCode}`.toLowerCase().includes(query));
     const visibleUrls = currentView === "home" ? matchingUrls.slice(0, 5) : matchingUrls;
@@ -258,11 +278,15 @@ function renderUrls() {
         const emptyState = document.createElement("div");
         emptyState.className = "empty-state";
         const heading = document.createElement("strong");
-        heading.textContent = query ? "No links match that search" : "Your next link starts here";
+        heading.textContent = query
+            ? "No links match that search"
+            : isDeleted ? "Nothing to restore" : "Your next link starts here";
         const description = document.createElement("p");
         description.textContent = query
             ? "Try another name, destination, or short code."
-            : "Create a short link and it will show up here, ready to share.";
+            : isDeleted
+                ? "Links you delete will stay here until you restore them."
+                : "Create a short link and it will show up here, ready to share.";
         emptyState.append(heading, description);
         if (!query && currentView === "home") {
             const createButton = document.createElement("button");
@@ -281,14 +305,25 @@ function renderUrls() {
     visibleUrls.forEach(url => {
         const card = template.content.cloneNode(true);
         const shortUrl = new URL(`/${url.shortCode}`, window.location.origin).href;
-        card.querySelector(".url-name").textContent = url.name;
+        card.querySelector(".url-name").textContent = url.name || "Untitled link";
         card.querySelector(".original-url").textContent = url.url;
+        const expiration = url.expiresAt
+            ? (new Date(url.expiresAt) <= new Date()
+                ? `Expired ${formatLinkDate(url.expiresAt)}`
+                : `Expires ${formatLinkDate(url.expiresAt)}`)
+            : "Never expires";
+        card.querySelector(".url-meta").textContent =
+            `Created ${formatLinkDate(url.createdAt)} · ${isDeleted ? "Deleted" : expiration}`;
 
         const shortUrlLink = card.querySelector(".short-url");
         shortUrlLink.href = shortUrl;
         shortUrlLink.textContent = shortUrl;
+        card.querySelector(".copy-btn").hidden = isDeleted;
+        card.querySelector(".delete-btn").hidden = isDeleted;
+        card.querySelector(".restore-btn").hidden = !isDeleted;
         card.querySelector(".copy-btn").addEventListener("click", () => copyLink(shortUrl));
         card.querySelector(".delete-btn").addEventListener("click", () => deleteUrl(url.id));
+        card.querySelector(".restore-btn").addEventListener("click", () => restoreUrl(url.id));
         container.appendChild(card);
     });
 
@@ -301,8 +336,9 @@ function updatePagination() {
     const pageInfo = document.getElementById("page-info");
     const pagination = document.querySelector(".pagination");
     const isHome = currentView === "home";
+    const isSearching = Boolean(document.getElementById("links-search").value.trim());
 
-    pagination.hidden = isHome || Boolean(document.getElementById("links-search").value.trim());
+    pagination.hidden = isHome || isSearching;
     prevButton.disabled = currentPage <= 0;
     nextButton.disabled = totalPages === 0 || currentPage >= totalPages - 1;
     pageInfo.textContent = totalPages === 0
@@ -327,7 +363,7 @@ function showToast(message) {
     toastTimeout = window.setTimeout(() => toast.classList.remove("is-visible"), 3200);
 }
 
-function initialize() {
+async function initialize() {
     document.querySelectorAll("[data-auth-mode]").forEach(button => {
         button.addEventListener("click", () => setAuthMode(button.dataset.authMode));
     });
@@ -350,7 +386,7 @@ function initialize() {
     document.getElementById("prev-page").addEventListener("click", () => loadUrls(currentPage - 1));
     document.getElementById("next-page").addEventListener("click", () => loadUrls(currentPage + 1));
     document.getElementById("links-search").addEventListener("input", event => {
-        if (event.currentTarget.value.trim()) {
+        if (event.currentTarget.value.trim() && currentView !== "links") {
             setView("links");
         } else {
             renderUrls();
@@ -363,10 +399,10 @@ function initialize() {
         }
     });
 
-    currentAccount = storedAccount();
-    if (currentAccount) {
+    try {
+        currentAccount = await requestJson("/api/v1/auth/session", {}, "Please sign in.");
         showDashboard();
-    } else {
+    } catch {
         showAuth();
     }
 }

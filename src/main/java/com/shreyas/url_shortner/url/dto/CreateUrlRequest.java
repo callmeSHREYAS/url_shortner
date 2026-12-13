@@ -1,5 +1,8 @@
 package com.shreyas.url_shortner.url.dto;
 
+import java.time.Instant;
+
+import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -17,6 +20,15 @@ public class CreateUrlRequest {
     )
     private String url;
 
+    @Pattern(
+        regexp = "^(?:[A-Za-z0-9]{3,32})?$",
+        message = "Custom alias must be 3 to 32 letters or numbers"
+    )
+    private String customAlias;
+
+    @Future(message = "Expiration must be in the future")
+    private Instant expiresAt;
+
     public String getName() {
         return name;
     }
@@ -31,5 +43,21 @@ public class CreateUrlRequest {
 
     public void setUrl(String url) {
         this.url = url;
+    }
+
+    public String getCustomAlias() {
+        return customAlias;
+    }
+
+    public void setCustomAlias(String customAlias) {
+        this.customAlias = customAlias;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
     }
 }

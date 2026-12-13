@@ -1,0 +1,92 @@
+package com.shreyas.url_shortner.url.controller;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.view.RedirectView;
+
+import com.shreyas.url_shortner.url.Url;
+import com.shreyas.url_shortner.url.UrlRepository;
+import com.shreyas.url_shortner.url.service.RedisService;
+
+@ExtendWith(MockitoExtension.class)
+class RedirectControllerTest {
+    @Mock
+    private UrlRepository urlRepository;
+
+    @Mock
+    private RedisService redisService;
+
+    private RedirectController controller;
+
+    @BeforeEach
+    void setUp() {
+        controller = new RedirectController(urlRepository, redisService);
+    }
+
+    @Test
+    void redirectsAndCachesAnActiveUnexpiredLink() {
+        Url url = new Url();
+        url.setUrl("https://example.com");
+        Instant expiresAt = Instant.now().plusSeconds(120);
+        url.setExpiresAt(expiresAt);
+        when(redisService.get("Alias7")).thenReturn(null);
+        when(urlRepository.findByShortCodeAndActiveTrue("Alias7")).thenReturn(Optional.of(url));
+
+        RedirectView redirect = controller.redirect("Alias7");
+
+        assertEquals("https://example.com", redirect.getUrl());
+        verify(redisService).saveUrl("Alias7", "https://example.com", expiresAt);
+    }
+
+    @Test
+    void expiredLinksStopRedirectingAndAreNegativeCached() {
+        Url url = new Url();
+        url.setUrl("https://example.com");
+        url.setExpiresAt(Instant.now().minusSeconds(1));
+        when(redisService.get("expired1")).thenReturn(null);
+        when(urlRepository.findByShortCodeAndActiveTrue("expired1")).thenReturn(Optional.of(url));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller.redirect("expired1"));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(redisService).cacheNotFound("expired1");
+    }
+
+    @Test
+    void inactiveLinksCannotRedirect() {
+        when(redisService.get("deleted1")).thenReturn(null);
+        when(urlRepository.findByShortCodeAndActiveTrue("deleted1")).thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> controller.redirect("deleted1"));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(redisService).cacheNotFound("deleted1");
+    }
+
+    @Test
+    void cacheHitRedirectsWithoutQueryingDatabase() {
+        when(redisService.get("cached1")).thenReturn("https://example.com/cached");
+
+        RedirectView redirect = controller.redirect("cached1");
+
+        assertEquals("https://example.com/cached", redirect.getUrl());
+        verifyNoInteractions(urlRepository);
+    }
+}

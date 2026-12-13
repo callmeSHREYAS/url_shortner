@@ -1,4 +1,4 @@
-import { runUrlWorkflow, thresholds } from './url-workflow.js';
+import { runUrlWorkflow, setupLoadTest, thresholds } from './url-workflow.js';
 
 const peakVus = Number(__ENV.LOAD_TEST_VUS || 10);
 const duration = __ENV.LOAD_TEST_DURATION || '30s';
@@ -12,6 +12,10 @@ export const options = {
   thresholds,
 };
 
-export default function () {
-  runUrlWorkflow();
+export function setup() {
+  return setupLoadTest();
+}
+
+export default function (session) {
+  runUrlWorkflow(session);
 }

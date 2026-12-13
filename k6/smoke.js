@@ -1,4 +1,4 @@
-import { runUrlWorkflow, thresholds } from './url-workflow.js';
+import { runUrlWorkflow, setupLoadTest, thresholds } from './url-workflow.js';
 
 export const options = {
   vus: 1,
@@ -6,6 +6,10 @@ export const options = {
   thresholds,
 };
 
-export default function () {
-  runUrlWorkflow();
+export function setup() {
+  return setupLoadTest();
+}
+
+export default function (session) {
+  runUrlWorkflow(session);
 }

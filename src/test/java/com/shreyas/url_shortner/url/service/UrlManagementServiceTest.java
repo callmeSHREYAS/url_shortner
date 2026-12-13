@@ -3,10 +3,17 @@ package com.shreyas.url_shortner.url.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,7 +23,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
+import com.shreyas.url_shortner.account.UserAccount;
+import com.shreyas.url_shortner.account.UserAccountRepository;
 import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.dto.CreateUrlRequest;
@@ -38,6 +50,9 @@ class UrlManagementServiceTest {
     @Mock
     private UrlDtoMapper urlDtoMapper;
 
+    @Mock
+    private UserAccountRepository accountRepository;
+
     private UrlManagementService urlManagementService;
 
     @BeforeEach
@@ -46,7 +61,8 @@ class UrlManagementServiceTest {
                 urlRepository,
                 urlService,
                 redisService,
-                urlDtoMapper);
+                urlDtoMapper,
+                accountRepository);
     }
 
     @Test
@@ -54,41 +70,177 @@ class UrlManagementServiceTest {
         CreateUrlRequest request = new CreateUrlRequest();
         request.setName(" Example ");
         request.setUrl(" https://example.com ");
+        UserAccount owner = new UserAccount();
+        owner.setDisplayName("Sam");
+        when(accountRepository.findById(7L)).thenReturn(Optional.of(owner));
         when(urlService.generateShortCode("https://example.com")).thenReturn("abc123");
+        when(urlRepository.existsByShortCode("abc123")).thenReturn(false);
 
-        CreateUrlResponse response = urlManagementService.createUrl(request);
+        CreateUrlResponse response = urlManagementService.createUrl(request, 7L);
 
         assertEquals("abc123", response.shortCode());
         ArgumentCaptor<Url> savedUrl = ArgumentCaptor.forClass(Url.class);
-        verify(urlRepository).save(savedUrl.capture());
+        verify(urlRepository).saveAndFlush(savedUrl.capture());
         assertEquals("Example", savedUrl.getValue().getName());
         assertEquals("https://example.com", savedUrl.getValue().getUrl());
         assertEquals("abc123", savedUrl.getValue().getShortCode());
-        verify(redisService).save("abc123", "https://example.com");
+        assertEquals(owner, savedUrl.getValue().getOwner());
+        assertEquals(true, savedUrl.getValue().isActive());
+        verify(redisService).saveUrl("abc123", "https://example.com", null);
+    }
+
+    @Test
+    void createUrlUsesCustomAliasAndExpiry() {
+        CreateUrlRequest request = new CreateUrlRequest();
+        request.setName(" Campaign ");
+        request.setUrl("https://example.com/campaign");
+        request.setCustomAlias("launch2026");
+        Instant expiry = Instant.now().plusSeconds(300);
+        request.setExpiresAt(expiry);
+        UserAccount owner = new UserAccount();
+        when(accountRepository.findById(7L)).thenReturn(Optional.of(owner));
+        when(urlRepository.existsByShortCode("launch2026")).thenReturn(false);
+
+        CreateUrlResponse response = urlManagementService.createUrl(request, 7L);
+
+        assertEquals("launch2026", response.shortCode());
+        ArgumentCaptor<Url> savedUrl = ArgumentCaptor.forClass(Url.class);
+        verify(urlRepository).saveAndFlush(savedUrl.capture());
+        assertEquals(expiry, savedUrl.getValue().getExpiresAt());
+        verify(redisService).saveUrl("launch2026", "https://example.com/campaign", expiry);
+    }
+
+    @Test
+    void createUrlRejectsAnAliasAlreadyReservedByAnotherLink() {
+        CreateUrlRequest request = new CreateUrlRequest();
+        request.setName("Campaign");
+        request.setUrl("https://example.com");
+        request.setCustomAlias("launch2026");
+        when(accountRepository.findById(7L)).thenReturn(Optional.of(new UserAccount()));
+        when(urlRepository.existsByShortCode("launch2026")).thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> urlManagementService.createUrl(request, 7L));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verify(urlRepository, org.mockito.Mockito.never()).saveAndFlush(any(Url.class));
+    }
+
+    @Test
+    void createUrlRejectsAliasesThatConflictWithApplicationRoutes() {
+        CreateUrlRequest request = new CreateUrlRequest();
+        request.setName("Home");
+        request.setUrl("https://example.com");
+        request.setCustomAlias("Instance");
+        when(accountRepository.findById(7L)).thenReturn(Optional.of(new UserAccount()));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> urlManagementService.createUrl(request, 7L));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verifyNoInteractions(urlRepository);
+    }
+
+    @Test
+    void generatedShortCodeRetriesAfterAConcurrentUniqueCodeConflict() {
+        CreateUrlRequest request = new CreateUrlRequest();
+        request.setName("Example");
+        request.setUrl("https://example.com");
+        when(accountRepository.findById(7L)).thenReturn(Optional.of(new UserAccount()));
+        when(urlService.generateShortCode("https://example.com"))
+                .thenReturn("reserved1", "available1");
+        when(urlRepository.existsByShortCode("reserved1")).thenReturn(false);
+        when(urlRepository.existsByShortCode("available1")).thenReturn(false);
+        List<String> attemptedCodes = new ArrayList<>();
+        doAnswer(invocation -> {
+            Url url = invocation.getArgument(0);
+            attemptedCodes.add(url.getShortCode());
+            if ("reserved1".equals(url.getShortCode())) {
+                throw new DataIntegrityViolationException("duplicate short code");
+            }
+            return null;
+        }).when(urlRepository).saveAndFlush(any(Url.class));
+
+        CreateUrlResponse response = urlManagementService.createUrl(request, 7L);
+
+        assertEquals("available1", response.shortCode());
+        assertEquals(List.of("reserved1", "available1"), attemptedCodes);
+        verify(urlRepository, times(2)).saveAndFlush(any(Url.class));
+        verify(redisService).saveUrl("available1", "https://example.com", null);
     }
 
     @Test
     void getAllUrlsRejectsInvalidPageBeforeQueryingRepository() {
         assertThrows(InvalidUrlPaginationException.class,
-                () -> urlManagementService.getAllUrls(-1, 50));
+                () -> urlManagementService.getAllUrls(7L, -1, 50));
         verifyNoInteractions(urlRepository);
     }
 
     @Test
     void getAllUrlsRejectsPageSizeAboveLimitBeforeQueryingRepository() {
         assertThrows(InvalidUrlPaginationException.class,
-                () -> urlManagementService.getAllUrls(0, 101));
+                () -> urlManagementService.getAllUrls(7L, 0, 101));
         verifyNoInteractions(urlRepository);
     }
 
     @Test
     void getAllUrlsReturnsNewestLinksFirst() {
-        when(urlRepository.findAll(any(Pageable.class))).thenReturn(Page.empty());
+        when(urlRepository.findAllByOwner_IdAndActiveTrue(eq(7L), any(Pageable.class)))
+                .thenReturn(Page.empty());
 
-        urlManagementService.getAllUrls(0, 50);
+        urlManagementService.getAllUrls(7L, 0, 50);
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(urlRepository).findAll(pageable.capture());
-        assertEquals(Sort.Direction.DESC, pageable.getValue().getSort().getOrderFor("id").getDirection());
+        verify(urlRepository).findAllByOwner_IdAndActiveTrue(eq(7L), pageable.capture());
+        assertEquals(
+                Sort.Direction.DESC,
+                pageable.getValue().getSort().getOrderFor("createdAt").getDirection());
+    }
+
+    @Test
+    void deleteUrlMarksOwnedLinkInactiveAndInvalidatesCache() {
+        Url url = new Url();
+        url.setShortCode("launch2026");
+        when(urlRepository.findByIdAndOwner_Id(4L, 7L)).thenReturn(Optional.of(url));
+
+        urlManagementService.deleteUrl(4L, 7L);
+
+        ArgumentCaptor<Url> savedUrl = ArgumentCaptor.forClass(Url.class);
+        verify(urlRepository).save(savedUrl.capture());
+        assertEquals(false, savedUrl.getValue().isActive());
+        verify(redisService).delete("launch2026");
+        verify(urlRepository, org.mockito.Mockito.never()).deleteById(4L);
+    }
+
+    @Test
+    void restoreUrlReactivatesLinkAndInvalidatesCache() {
+        Url url = new Url();
+        url.setShortCode("launch2026");
+        url.setActive(false);
+        when(urlRepository.findByIdAndOwner_IdAndActiveFalse(4L, 7L)).thenReturn(Optional.of(url));
+
+        urlManagementService.restoreUrl(4L, 7L);
+
+        verify(urlRepository).save(url);
+        assertEquals(true, url.isActive());
+        verify(redisService).delete("launch2026");
+    }
+
+    @Test
+    void expiredUrlCannotBeRestored() {
+        Url url = new Url();
+        url.setShortCode("launch2026");
+        url.setActive(false);
+        url.setExpiresAt(Instant.now().minusSeconds(1));
+        when(urlRepository.findByIdAndOwner_IdAndActiveFalse(4L, 7L)).thenReturn(Optional.of(url));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> urlManagementService.restoreUrl(4L, 7L));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verify(urlRepository, org.mockito.Mockito.never()).save(any(Url.class));
     }
 }
