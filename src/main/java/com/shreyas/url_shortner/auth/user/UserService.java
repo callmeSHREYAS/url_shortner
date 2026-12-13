@@ -24,6 +24,11 @@ public class UserService {
         return userRepository.existsByEmail(normalizeEmail(email));
     }
 
+    @Transactional(readOnly = true)
+    public boolean existsByRole(Role role) {
+        return userRepository.existsByRole(role);
+    }
+
     @Transactional
     public User save(User user) {
         user.setEmail(normalizeEmail(user.getEmail()));

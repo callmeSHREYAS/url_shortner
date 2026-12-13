@@ -2,6 +2,7 @@ package com.shreyas.url_shortner.url.service;
 
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
@@ -13,8 +14,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.shreyas.url_shortner.account.UserAccount;
-import com.shreyas.url_shortner.account.UserAccountRepository;
+import com.shreyas.url_shortner.auth.security.AuthenticatedUser;
+import com.shreyas.url_shortner.auth.user.Role;
+import com.shreyas.url_shortner.auth.user.User;
+import com.shreyas.url_shortner.auth.user.UserRepository;
 import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.dto.CreateUrlRequest;
@@ -33,24 +36,25 @@ public class UrlManagementService {
     private final UrlService urlService;
     private final RedisService redisService;
     private final UrlDtoMapper urlDtoMapper;
-    private final UserAccountRepository accountRepository;
+    private final UserRepository userRepository;
 
     public UrlManagementService(
             UrlRepository urlRepository,
             UrlService urlService,
             RedisService redisService,
             UrlDtoMapper urlDtoMapper,
-            UserAccountRepository accountRepository) {
+            UserRepository userRepository) {
         this.urlRepository = urlRepository;
         this.urlService = urlService;
         this.redisService = redisService;
         this.urlDtoMapper = urlDtoMapper;
-        this.accountRepository = accountRepository;
+        this.userRepository = userRepository;
     }
 
-    public CreateUrlResponse createUrl(CreateUrlRequest request, Long ownerId) {
-        UserAccount owner = accountRepository.findById(ownerId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please sign in"));
+    public CreateUrlResponse createUrl(CreateUrlRequest request, AuthenticatedUser authenticatedUser) {
+        Long ownerId = requireUserId(authenticatedUser);
+        User owner = userRepository.findById(ownerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required"));
         Url url = new Url();
         url.setName(request.getName().trim());
         url.setUrl(request.getUrl().trim());
@@ -75,36 +79,54 @@ public class UrlManagementService {
     }
 
     @Transactional(readOnly = true)
-    public Page<UrlResponse> getAllUrls(Long ownerId, int page, int size) {
+    public Page<UrlResponse> getAllUrls(AuthenticatedUser authenticatedUser, int page, int size) {
         validatePagination(page, size);
+        if (isAdmin(authenticatedUser)) {
+            return urlRepository.findAllByActiveTrue(pageRequest(page, size))
+                    .map(urlDtoMapper::toResponse);
+        }
+        Long ownerId = requireUserId(authenticatedUser);
         return urlRepository.findAllByOwner_IdAndActiveTrue(ownerId, pageRequest(page, size))
                 .map(urlDtoMapper::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public Page<UrlResponse> getDeletedUrls(Long ownerId, int page, int size) {
+    public Page<UrlResponse> getDeletedUrls(AuthenticatedUser authenticatedUser, int page, int size) {
         validatePagination(page, size);
+        if (isAdmin(authenticatedUser)) {
+            return urlRepository.findAllByActiveFalse(pageRequest(page, size))
+                    .map(urlDtoMapper::toResponse);
+        }
+        Long ownerId = requireUserId(authenticatedUser);
         return urlRepository.findAllByOwner_IdAndActiveFalse(ownerId, pageRequest(page, size))
                 .map(urlDtoMapper::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public UrlResponse getUrlById(Long id, Long ownerId) {
-        return urlRepository.findByIdAndOwner_Id(id, ownerId)
+    public UrlResponse getUrlById(Long id, AuthenticatedUser authenticatedUser) {
+        return findAccessibleUrl(id, authenticatedUser)
                 .map(urlDtoMapper::toResponse)
                 .orElseThrow(() -> new UrlNotFoundException("URL not found with id " + id));
     }
 
-    public void deleteUrl(Long id, Long ownerId) {
-        Url url = urlRepository.findByIdAndOwner_Id(id, ownerId)
+    public void deleteUrl(Long id, AuthenticatedUser authenticatedUser) {
+        Url url = findAccessibleUrl(id, authenticatedUser)
                 .orElseThrow(() -> new UrlNotFoundException("URL not found with id " + id));
         url.setActive(false);
         urlRepository.save(url);
         redisService.delete(url.getShortCode());
     }
 
-    public void restoreUrl(Long id, Long ownerId) {
-        Url url = urlRepository.findByIdAndOwner_IdAndActiveFalse(id, ownerId)
+    public void restoreUrl(Long id, AuthenticatedUser authenticatedUser) {
+        Optional<Url> deletedUrl;
+        if (isAdmin(authenticatedUser)) {
+            deletedUrl = urlRepository.findByIdAndActiveFalse(id);
+        } else {
+            deletedUrl = urlRepository.findByIdAndOwner_IdAndActiveFalse(
+                    id,
+                    requireUserId(authenticatedUser));
+        }
+        Url url = deletedUrl
                 .orElseThrow(() -> new UrlNotFoundException("Deleted URL not found with id " + id));
         if (url.getExpiresAt() != null && !url.getExpiresAt().isAfter(Instant.now())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "An expired link cannot be restored");
@@ -113,6 +135,24 @@ public class UrlManagementService {
         url.setActive(true);
         urlRepository.save(url);
         redisService.delete(url.getShortCode());
+    }
+
+    private Optional<Url> findAccessibleUrl(Long id, AuthenticatedUser authenticatedUser) {
+        if (isAdmin(authenticatedUser)) {
+            return urlRepository.findById(id);
+        }
+        return urlRepository.findByIdAndOwner_Id(id, requireUserId(authenticatedUser));
+    }
+
+    private boolean isAdmin(AuthenticatedUser authenticatedUser) {
+        return authenticatedUser != null && authenticatedUser.role() == Role.ADMIN;
+    }
+
+    private Long requireUserId(AuthenticatedUser authenticatedUser) {
+        if (authenticatedUser == null || authenticatedUser.userId() == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        return authenticatedUser.userId();
     }
 
     private String saveWithGeneratedCode(Url url) {

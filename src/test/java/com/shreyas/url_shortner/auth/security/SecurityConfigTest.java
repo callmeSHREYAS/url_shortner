@@ -1,5 +1,7 @@
 package com.shreyas.url_shortner.auth.security;
 
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -22,18 +24,24 @@ import com.shreyas.url_shortner.auth.token.JwtService;
 import com.shreyas.url_shortner.auth.token.TokenConfiguration;
 import com.shreyas.url_shortner.auth.user.Role;
 import com.shreyas.url_shortner.url.UrlRepository;
+import com.shreyas.url_shortner.url.controller.Controller;
 import com.shreyas.url_shortner.url.controller.InstanceController;
 import com.shreyas.url_shortner.url.controller.RedirectController;
+import com.shreyas.url_shortner.url.dto.UrlResponse;
+import com.shreyas.url_shortner.url.exception.GlobalExceptionHandler;
+import com.shreyas.url_shortner.url.exception.UrlNotFoundException;
+import com.shreyas.url_shortner.url.service.UrlManagementService;
 import com.shreyas.url_shortner.url.service.RedisService;
 
-@WebMvcTest(controllers = {InstanceController.class, RedirectController.class})
+@WebMvcTest(controllers = {Controller.class, InstanceController.class, RedirectController.class})
 @Import({
         SecurityConfig.class,
         JwtAuthenticationFilter.class,
         RestAuthenticationEntryPoint.class,
         RestAccessDeniedHandler.class,
         SecurityErrorResponseWriter.class,
-        TokenConfiguration.class
+        TokenConfiguration.class,
+        GlobalExceptionHandler.class
 })
 class SecurityConfigTest {
     @Autowired
@@ -47,6 +55,9 @@ class SecurityConfigTest {
 
     @MockitoBean
     private UrlRepository urlRepository;
+
+    @MockitoBean
+    private UrlManagementService urlManagementService;
 
     @Test
     void protectedUrlApiRejectsRequestsWithoutAccessTokenAsJson401() throws Exception {
@@ -97,6 +108,35 @@ class SecurityConfigTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer admin-token"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("UNKNOWN"));
+    }
+
+    @Test
+    void userScopedUrlLookupReturns404ForAnotherUsersLink() throws Exception {
+        when(jwtService.validateAccessToken("user-token")).thenReturn(claims(Role.USER));
+        when(urlManagementService.getUrlById(44L, new AuthenticatedUser(42L, Role.USER)))
+                .thenThrow(new UrlNotFoundException("URL not found"));
+
+        mockMvc.perform(get("/api/v1/url/id/44")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer user-token"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        verify(urlManagementService).getUrlById(44L, new AuthenticatedUser(42L, Role.USER));
+    }
+
+    @Test
+    void adminCanAccessUrlRegardlessOfOwner() throws Exception {
+        when(jwtService.validateAccessToken("admin-token")).thenReturn(claims(Role.ADMIN));
+        when(urlManagementService.getUrlById(44L, new AuthenticatedUser(42L, Role.ADMIN)))
+                .thenReturn(new UrlResponse(44L, "Legacy", "https://example.com", "legacy1",
+                        Instant.now(), null, true));
+
+        mockMvc.perform(get("/api/v1/url/id/44")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.shortCode").value("legacy1"));
+
+        verify(urlManagementService).getUrlById(44L, new AuthenticatedUser(42L, Role.ADMIN));
     }
 
     @Test

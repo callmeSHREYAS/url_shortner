@@ -2,7 +2,7 @@ package com.shreyas.url_shortner.url;
 
 import java.time.Instant;
 
-import com.shreyas.url_shortner.account.UserAccount;
+import com.shreyas.url_shortner.auth.user.User;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -38,7 +38,7 @@ public class Url {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_id")
-    private UserAccount owner;
+    private User owner;
 
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "datetime(6)")
     private Instant createdAt;
@@ -91,11 +91,11 @@ public class Url {
         this.url = url;
     }
 
-    public UserAccount getOwner() {
+    public User getOwner() {
         return owner;
     }
 
-    public void setOwner(UserAccount owner) {
+    public void setOwner(User owner) {
         this.owner = owner;
     }
 

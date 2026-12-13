@@ -27,17 +27,24 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.shreyas.url_shortner.account.UserAccount;
-import com.shreyas.url_shortner.account.UserAccountRepository;
+import com.shreyas.url_shortner.auth.security.AuthenticatedUser;
+import com.shreyas.url_shortner.auth.user.Role;
+import com.shreyas.url_shortner.auth.user.User;
+import com.shreyas.url_shortner.auth.user.UserRepository;
 import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.dto.CreateUrlRequest;
 import com.shreyas.url_shortner.url.dto.CreateUrlResponse;
 import com.shreyas.url_shortner.url.dto.UrlDtoMapper;
+import com.shreyas.url_shortner.url.dto.UrlResponse;
 import com.shreyas.url_shortner.url.exception.InvalidUrlPaginationException;
+import com.shreyas.url_shortner.url.exception.UrlNotFoundException;
 
 @ExtendWith(MockitoExtension.class)
 class UrlManagementServiceTest {
+    private static final AuthenticatedUser USER = new AuthenticatedUser(7L, Role.USER);
+    private static final AuthenticatedUser ADMIN = new AuthenticatedUser(1L, Role.ADMIN);
+
     @Mock
     private UrlRepository urlRepository;
 
@@ -51,7 +58,7 @@ class UrlManagementServiceTest {
     private UrlDtoMapper urlDtoMapper;
 
     @Mock
-    private UserAccountRepository accountRepository;
+    private UserRepository userRepository;
 
     private UrlManagementService urlManagementService;
 
@@ -62,7 +69,7 @@ class UrlManagementServiceTest {
                 urlService,
                 redisService,
                 urlDtoMapper,
-                accountRepository);
+                userRepository);
     }
 
     @Test
@@ -70,13 +77,14 @@ class UrlManagementServiceTest {
         CreateUrlRequest request = new CreateUrlRequest();
         request.setName(" Example ");
         request.setUrl(" https://example.com ");
-        UserAccount owner = new UserAccount();
+        User owner = new User();
+        owner.setId(7L);
         owner.setDisplayName("Sam");
-        when(accountRepository.findById(7L)).thenReturn(Optional.of(owner));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(owner));
         when(urlService.generateShortCode("https://example.com")).thenReturn("abc123");
         when(urlRepository.existsByShortCode("abc123")).thenReturn(false);
 
-        CreateUrlResponse response = urlManagementService.createUrl(request, 7L);
+        CreateUrlResponse response = urlManagementService.createUrl(request, USER);
 
         assertEquals("abc123", response.shortCode());
         ArgumentCaptor<Url> savedUrl = ArgumentCaptor.forClass(Url.class);
@@ -97,11 +105,12 @@ class UrlManagementServiceTest {
         request.setCustomAlias("launch2026");
         Instant expiry = Instant.now().plusSeconds(300);
         request.setExpiresAt(expiry);
-        UserAccount owner = new UserAccount();
-        when(accountRepository.findById(7L)).thenReturn(Optional.of(owner));
+        User owner = new User();
+        owner.setId(7L);
+        when(userRepository.findById(7L)).thenReturn(Optional.of(owner));
         when(urlRepository.existsByShortCode("launch2026")).thenReturn(false);
 
-        CreateUrlResponse response = urlManagementService.createUrl(request, 7L);
+        CreateUrlResponse response = urlManagementService.createUrl(request, USER);
 
         assertEquals("launch2026", response.shortCode());
         ArgumentCaptor<Url> savedUrl = ArgumentCaptor.forClass(Url.class);
@@ -116,12 +125,12 @@ class UrlManagementServiceTest {
         request.setName("Campaign");
         request.setUrl("https://example.com");
         request.setCustomAlias("launch2026");
-        when(accountRepository.findById(7L)).thenReturn(Optional.of(new UserAccount()));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L)));
         when(urlRepository.existsByShortCode("launch2026")).thenReturn(true);
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> urlManagementService.createUrl(request, 7L));
+                () -> urlManagementService.createUrl(request, USER));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
         verify(urlRepository, org.mockito.Mockito.never()).saveAndFlush(any(Url.class));
@@ -133,11 +142,11 @@ class UrlManagementServiceTest {
         request.setName("Home");
         request.setUrl("https://example.com");
         request.setCustomAlias("Instance");
-        when(accountRepository.findById(7L)).thenReturn(Optional.of(new UserAccount()));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L)));
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> urlManagementService.createUrl(request, 7L));
+                () -> urlManagementService.createUrl(request, USER));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
         verifyNoInteractions(urlRepository);
@@ -148,7 +157,7 @@ class UrlManagementServiceTest {
         CreateUrlRequest request = new CreateUrlRequest();
         request.setName("Example");
         request.setUrl("https://example.com");
-        when(accountRepository.findById(7L)).thenReturn(Optional.of(new UserAccount()));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L)));
         when(urlService.generateShortCode("https://example.com"))
                 .thenReturn("reserved1", "available1");
         when(urlRepository.existsByShortCode("reserved1")).thenReturn(false);
@@ -163,7 +172,7 @@ class UrlManagementServiceTest {
             return null;
         }).when(urlRepository).saveAndFlush(any(Url.class));
 
-        CreateUrlResponse response = urlManagementService.createUrl(request, 7L);
+        CreateUrlResponse response = urlManagementService.createUrl(request, USER);
 
         assertEquals("available1", response.shortCode());
         assertEquals(List.of("reserved1", "available1"), attemptedCodes);
@@ -174,14 +183,14 @@ class UrlManagementServiceTest {
     @Test
     void getAllUrlsRejectsInvalidPageBeforeQueryingRepository() {
         assertThrows(InvalidUrlPaginationException.class,
-                () -> urlManagementService.getAllUrls(7L, -1, 50));
+                () -> urlManagementService.getAllUrls(USER, -1, 50));
         verifyNoInteractions(urlRepository);
     }
 
     @Test
     void getAllUrlsRejectsPageSizeAboveLimitBeforeQueryingRepository() {
         assertThrows(InvalidUrlPaginationException.class,
-                () -> urlManagementService.getAllUrls(7L, 0, 101));
+                () -> urlManagementService.getAllUrls(USER, 0, 101));
         verifyNoInteractions(urlRepository);
     }
 
@@ -190,7 +199,7 @@ class UrlManagementServiceTest {
         when(urlRepository.findAllByOwner_IdAndActiveTrue(eq(7L), any(Pageable.class)))
                 .thenReturn(Page.empty());
 
-        urlManagementService.getAllUrls(7L, 0, 50);
+        urlManagementService.getAllUrls(USER, 0, 50);
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(urlRepository).findAllByOwner_IdAndActiveTrue(eq(7L), pageable.capture());
@@ -205,7 +214,7 @@ class UrlManagementServiceTest {
         url.setShortCode("launch2026");
         when(urlRepository.findByIdAndOwner_Id(4L, 7L)).thenReturn(Optional.of(url));
 
-        urlManagementService.deleteUrl(4L, 7L);
+        urlManagementService.deleteUrl(4L, USER);
 
         ArgumentCaptor<Url> savedUrl = ArgumentCaptor.forClass(Url.class);
         verify(urlRepository).save(savedUrl.capture());
@@ -221,7 +230,7 @@ class UrlManagementServiceTest {
         url.setActive(false);
         when(urlRepository.findByIdAndOwner_IdAndActiveFalse(4L, 7L)).thenReturn(Optional.of(url));
 
-        urlManagementService.restoreUrl(4L, 7L);
+        urlManagementService.restoreUrl(4L, USER);
 
         verify(urlRepository).save(url);
         assertEquals(true, url.isActive());
@@ -238,9 +247,63 @@ class UrlManagementServiceTest {
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> urlManagementService.restoreUrl(4L, 7L));
+                () -> urlManagementService.restoreUrl(4L, USER));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
         verify(urlRepository, org.mockito.Mockito.never()).save(any(Url.class));
+    }
+
+    @Test
+    void userCannotViewAnotherUsersUrlAndGetsNotFound() {
+        when(urlRepository.findByIdAndOwner_Id(44L, USER.userId())).thenReturn(Optional.empty());
+
+        assertThrows(UrlNotFoundException.class, () -> urlManagementService.getUrlById(44L, USER));
+        verify(urlRepository, org.mockito.Mockito.never()).findById(44L);
+    }
+
+    @Test
+    void adminCanViewLegacyUrlWithoutAnOwner() {
+        Url legacyUrl = new Url();
+        legacyUrl.setId(45L);
+        when(urlRepository.findById(45L)).thenReturn(Optional.of(legacyUrl));
+        when(urlDtoMapper.toResponse(legacyUrl)).thenReturn(
+                new UrlResponse(45L, "Legacy", "https://example.com", "legacy1", Instant.now(), null, true));
+
+        urlManagementService.getUrlById(45L, ADMIN);
+
+        verify(urlDtoMapper).toResponse(legacyUrl);
+    }
+
+    @Test
+    void adminListUsesUnscopedQueryIncludingLegacyOwnedRows() {
+        when(urlRepository.findAllByActiveTrue(any(Pageable.class))).thenReturn(Page.empty());
+
+        urlManagementService.getAllUrls(ADMIN, 0, 50);
+
+        verify(urlRepository).findAllByActiveTrue(any(Pageable.class));
+        verify(urlRepository, org.mockito.Mockito.never())
+                .findAllByOwner_IdAndActiveTrue(any(Long.class), any(Pageable.class));
+    }
+
+    @Test
+    void adminCanRestoreLegacyDeletedUrlWithoutAnOwner() {
+        Url legacyUrl = new Url();
+        legacyUrl.setId(46L);
+        legacyUrl.setShortCode("legacy1");
+        legacyUrl.setActive(false);
+        when(urlRepository.findByIdAndActiveFalse(46L)).thenReturn(Optional.of(legacyUrl));
+
+        urlManagementService.restoreUrl(46L, ADMIN);
+
+        assertEquals(true, legacyUrl.isActive());
+        verify(urlRepository).save(legacyUrl);
+        verify(redisService).delete("legacy1");
+    }
+
+    private User user(Long id) {
+        User user = new User();
+        user.setId(id);
+        user.setRole(Role.USER);
+        return user;
     }
 }

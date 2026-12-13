@@ -1,10 +1,10 @@
 package com.shreyas.url_shortner.url.controller;
 
 import org.springframework.data.domain.Page;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import jakarta.servlet.http.HttpServletRequest;
 
-import com.shreyas.url_shortner.account.AccountSession;
+import com.shreyas.url_shortner.auth.security.AuthenticatedUser;
 import com.shreyas.url_shortner.url.service.UrlManagementService;
 import com.shreyas.url_shortner.url.dto.CreateUrlRequest;
 import com.shreyas.url_shortner.url.dto.CreateUrlResponse;
@@ -16,19 +16,17 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/v1/url") // Fixed: Added leading slash for explicit routing
 public class Controller {
     private final UrlManagementService urlManagementService;
-    private final AccountSession accountSession;
 
-    public Controller(UrlManagementService urlManagementService, AccountSession accountSession) {
+    public Controller(UrlManagementService urlManagementService) {
         this.urlManagementService = urlManagementService;
-        this.accountSession = accountSession;
     }
 
     // POST: Create a short URL
     @PostMapping
     public CreateUrlResponse createURL(
             @Valid @RequestBody CreateUrlRequest request,
-            HttpServletRequest servletRequest) {
-        return urlManagementService.createUrl(request, accountSession.requireAccountId(servletRequest));
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+        return urlManagementService.createUrl(request, authenticatedUser);
     }
 
     // GET: Retrieve URLs page by page
@@ -36,38 +34,38 @@ public class Controller {
     public Page<UrlResponse> getAllURl(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size,
-            HttpServletRequest servletRequest) {
-        return urlManagementService.getAllUrls(
-                accountSession.requireAccountId(servletRequest),
-                page,
-                size);
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+        return urlManagementService.getAllUrls(authenticatedUser, page, size);
     }
 
     @GetMapping("/deleted")
     public Page<UrlResponse> getDeletedUrls(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size,
-            HttpServletRequest servletRequest) {
-        return urlManagementService.getDeletedUrls(
-                accountSession.requireAccountId(servletRequest),
-                page,
-                size);
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+        return urlManagementService.getDeletedUrls(authenticatedUser, page, size);
     }
 
     // GET: Retrieve specific URL by ID
     @GetMapping("/id/{id}")
-    public UrlResponse getUrlByID(@PathVariable Long id, HttpServletRequest servletRequest) {
-        return urlManagementService.getUrlById(id, accountSession.requireAccountId(servletRequest));
+    public UrlResponse getUrlByID(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+        return urlManagementService.getUrlById(id, authenticatedUser);
     }
 
     // DELETE: Soft-delete a URL owned by the signed-in account.
     @DeleteMapping("/delete/{id}")
-    public void deleteUrl(@PathVariable Long id, HttpServletRequest servletRequest) {
-        urlManagementService.deleteUrl(id, accountSession.requireAccountId(servletRequest));
+    public void deleteUrl(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+        urlManagementService.deleteUrl(id, authenticatedUser);
     }
 
     @PostMapping("/restore/{id}")
-    public void restoreUrl(@PathVariable Long id, HttpServletRequest servletRequest) {
-        urlManagementService.restoreUrl(id, accountSession.requireAccountId(servletRequest));
+    public void restoreUrl(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+        urlManagementService.restoreUrl(id, authenticatedUser);
     }
 }

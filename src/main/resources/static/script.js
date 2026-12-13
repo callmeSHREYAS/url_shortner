@@ -1,4 +1,6 @@
 const pageSize = 50;
+let accessToken = null;
+let refreshRequest = null;
 let currentAccount = null;
 let currentPage = 0;
 let totalPages = 0;
@@ -7,17 +9,12 @@ let loadedUrls = [];
 let currentView = "home";
 let toastTimeout;
 
-async function requestJson(url, options = {}, fallbackMessage = "Something went wrong.") {
-    let response;
-    try {
-        response = await fetch(url, { credentials: "same-origin", ...options });
-    } catch {
-        throw new Error("Could not reach Linkora. Check that the application is running.");
-    }
-
+async function responsePayload(response, fallbackMessage) {
     let payload = {};
     try {
-        payload = await response.json();
+        if (response.status !== 204) {
+            payload = await response.json();
+        }
     } catch {
         payload = {};
     }
@@ -30,6 +27,91 @@ async function requestJson(url, options = {}, fallbackMessage = "Something went 
     }
 
     return payload;
+}
+
+function isPublicAuthEndpoint(url) {
+    const path = url.split("?")[0];
+    return [
+        "/api/v1/auth/register",
+        "/api/v1/auth/login",
+        "/api/v1/auth/refresh",
+        "/api/v1/auth/logout"
+    ].includes(path);
+}
+
+async function requestJson(url, options = {}, fallbackMessage = "Something went wrong.") {
+    const headers = new Headers(options.headers || {});
+    if (accessToken && url.startsWith("/api/v1/") && !isPublicAuthEndpoint(url)) {
+        headers.set("Authorization", `Bearer ${accessToken}`);
+    }
+
+    const send = async () => {
+        try {
+            return await fetch(url, {
+                credentials: "same-origin",
+                ...options,
+                headers
+            });
+        } catch {
+            throw new Error("Could not reach Linkora. Check that the application is running.");
+        }
+    };
+
+    let response;
+    response = await send();
+    if (response.status === 401 && accessToken && !isPublicAuthEndpoint(url)) {
+        const refreshed = await refreshSession();
+        if (!refreshed) {
+            accessToken = null;
+            currentAccount = null;
+            loadedUrls = [];
+            showAuth();
+            document.getElementById("signin-feedback").textContent =
+                "Your session expired. Please sign in again.";
+            throw new Error("Your session expired. Please sign in again.");
+        }
+        headers.set("Authorization", `Bearer ${accessToken}`);
+        response = await send();
+    }
+
+    return responsePayload(response, fallbackMessage);
+}
+
+async function refreshSession() {
+    if (refreshRequest) {
+        return refreshRequest;
+    }
+
+    refreshRequest = (async () => {
+        let response;
+        try {
+            response = await fetch("/api/v1/auth/refresh", {
+                method: "POST",
+                credentials: "same-origin"
+            });
+        } catch {
+            throw new Error("Could not reach Linkora. Check that the application is running.");
+        }
+
+        if (response.status === 401) {
+            accessToken = null;
+            return null;
+        }
+
+        const session = await responsePayload(response, "Could not refresh your session.");
+        if (!session.accessToken || !session.user) {
+            throw new Error("The server returned an incomplete session.");
+        }
+        accessToken = session.accessToken;
+        currentAccount = session.user;
+        return session;
+    })();
+
+    try {
+        return await refreshRequest;
+    } finally {
+        refreshRequest = null;
+    }
 }
 
 function setAccount(account) {
@@ -73,7 +155,7 @@ async function signUp(event) {
     feedback.textContent = "";
 
     try {
-        const account = await requestJson("/api/v1/auth/signup", {
+        const account = await requestJson("/api/v1/auth/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -82,9 +164,11 @@ async function signUp(event) {
                 password: formData.get("password")
             })
         }, "Your account could not be created.");
-        setAccount(account);
         form.reset();
-        showToast("Welcome to Linkora. Your account is ready.");
+        setAuthMode("signin");
+        document.getElementById("signin-email").value = account.email;
+        document.getElementById("signin-feedback").textContent =
+            "Your account is ready. Sign in to continue.";
     } catch (error) {
         feedback.textContent = error.message;
     } finally {
@@ -102,7 +186,7 @@ async function signIn(event) {
     feedback.textContent = "";
 
     try {
-        const account = await requestJson("/api/v1/auth/signin", {
+        const session = await requestJson("/api/v1/auth/login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -110,9 +194,10 @@ async function signIn(event) {
                 password: formData.get("password")
             })
         }, "Sign in failed.");
-        setAccount(account);
+        accessToken = session.accessToken;
+        setAccount(session.user);
         form.reset();
-        showToast(`Welcome back, ${account.displayName.split(/\s+/)[0]}.`);
+        showToast(`Welcome back, ${session.user.displayName.split(/\s+/)[0]}.`);
     } catch (error) {
         feedback.textContent = error.message;
     } finally {
@@ -122,7 +207,8 @@ async function signIn(event) {
 
 async function signOut() {
     try {
-        await requestJson("/api/v1/auth/signout", { method: "POST" }, "Could not sign out.");
+        await requestJson("/api/v1/auth/logout", { method: "POST" }, "Could not sign out.");
+        accessToken = null;
         currentAccount = null;
         loadedUrls = [];
         showAuth();
@@ -400,10 +486,15 @@ async function initialize() {
     });
 
     try {
-        currentAccount = await requestJson("/api/v1/auth/session", {}, "Please sign in.");
-        showDashboard();
-    } catch {
+        const session = await refreshSession();
+        if (session) {
+            setAccount(session.user);
+            return;
+        }
         showAuth();
+    } catch (error) {
+        showAuth();
+        document.getElementById("signin-feedback").textContent = error.message;
     }
 }
 

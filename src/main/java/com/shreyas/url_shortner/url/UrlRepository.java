@@ -16,7 +16,13 @@ public interface UrlRepository extends JpaRepository<Url, Long> {
 
     Optional<Url> findByIdAndOwner_IdAndActiveFalse(Long id, Long ownerId);
 
+    Optional<Url> findByIdAndActiveFalse(Long id);
+
     Page<Url> findAllByOwner_IdAndActiveTrue(Long ownerId, Pageable pageable);
 
     Page<Url> findAllByOwner_IdAndActiveFalse(Long ownerId, Pageable pageable);
+
+    Page<Url> findAllByActiveTrue(Pageable pageable);
+
+    Page<Url> findAllByActiveFalse(Pageable pageable);
 }
