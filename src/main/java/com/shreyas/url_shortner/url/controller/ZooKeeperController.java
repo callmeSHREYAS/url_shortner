@@ -12,7 +12,7 @@ public class ZooKeeperController {
         this.curatorFramework = curatorFramework;
     }
 
-    @GetMapping("/zookeeper")
+    @GetMapping("/internal/zookeeper")
     public String testZooKeeper() {
 
         try {

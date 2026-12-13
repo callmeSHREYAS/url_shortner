@@ -11,6 +11,12 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import com.shreyas.url_shortner.auth.exception.AuthenticationRequiredException;
+import com.shreyas.url_shortner.auth.exception.EmailAlreadyRegisteredException;
+import com.shreyas.url_shortner.auth.exception.InvalidCredentialsException;
+import com.shreyas.url_shortner.auth.token.ExpiredRefreshTokenException;
+import com.shreyas.url_shortner.auth.token.InvalidRefreshTokenException;
+import com.shreyas.url_shortner.auth.token.ReusedRefreshTokenException;
 
 @ControllerAdvice
 public class GlobalExceptionHandler {
@@ -53,6 +59,30 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UrlNotFoundException.class)
     public ResponseEntity<Map<String, Object>> handleUrlNotFound(UrlNotFoundException ex) {
         return errorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(EmailAlreadyRegisteredException.class)
+    public ResponseEntity<Map<String, Object>> handleEmailAlreadyRegistered(EmailAlreadyRegisteredException ex) {
+        return errorResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidCredentials(InvalidCredentialsException ex) {
+        return errorResponse(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler(AuthenticationRequiredException.class)
+    public ResponseEntity<Map<String, Object>> handleAuthenticationRequired(AuthenticationRequiredException ex) {
+        return errorResponse(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler({
+            InvalidRefreshTokenException.class,
+            ExpiredRefreshTokenException.class,
+            ReusedRefreshTokenException.class
+    })
+    public ResponseEntity<Map<String, Object>> handleInvalidRefreshToken(RuntimeException ex) {
+        return errorResponse(HttpStatus.UNAUTHORIZED, "Invalid or expired refresh token");
     }
 
     private ResponseEntity<Map<String, Object>> errorResponse(HttpStatus status, String message) {

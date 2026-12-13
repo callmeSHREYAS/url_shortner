@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.shreyas.url_shortner.url.service.RedisService;
 
 @RestController
-@RequestMapping("/redis")
+@RequestMapping("/internal/redis")
 public class RedisController {
 
     @Autowired

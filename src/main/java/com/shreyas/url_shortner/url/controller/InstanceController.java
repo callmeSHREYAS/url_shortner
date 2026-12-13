@@ -10,7 +10,7 @@ public class InstanceController {
     @Value("${INSTANCE_NAME:UNKNOWN}")
     private String instanceName;
 
-    @GetMapping("/instance")
+    @GetMapping("/internal/instance")
     public String instance() {
         return instanceName;
     }
