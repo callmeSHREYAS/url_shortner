@@ -26,6 +26,8 @@ services:
     container_name: redis-url-shortner
     restart: always
 
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lfu"]
+
     ports:
       - "6379:6379"
 
