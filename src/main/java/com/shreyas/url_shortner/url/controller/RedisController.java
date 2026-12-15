@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.shreyas.url_shortner.url.service.RedisService;
+import com.shreyas.url_shortner.url.service.UrlResolutionCache;
 
 @RestController
 @RequestMapping("/internal/redis")
@@ -14,6 +15,9 @@ public class RedisController {
 
     @Autowired
     private RedisService redisService;
+
+    @Autowired
+    private UrlResolutionCache urlResolutionCache;
     
     @PostMapping("/{key}/{value}")
     public String save(
@@ -21,6 +25,7 @@ public class RedisController {
             @PathVariable String value) {
 
         redisService.save(key, value);
+        urlResolutionCache.invalidate(key);
 
         return "Saved";
     }
@@ -35,6 +40,7 @@ public class RedisController {
     public String delete(@PathVariable String key) {
 
         redisService.delete(key);
+        urlResolutionCache.invalidate(key);
 
         return "Deleted";
     }

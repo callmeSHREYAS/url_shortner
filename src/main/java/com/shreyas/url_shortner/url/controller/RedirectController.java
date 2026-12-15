@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.service.RedisService;
+import com.shreyas.url_shortner.url.service.UrlResolutionCache;
 
 @RestController
 public class RedirectController {
@@ -22,46 +23,47 @@ public class RedirectController {
 
     private final UrlRepository urlRepository;
     private final RedisService redisService;
+    private final UrlResolutionCache urlResolutionCache;
 
-    public RedirectController(UrlRepository urlRepository, RedisService redisService) {
+    public RedirectController(
+            UrlRepository urlRepository,
+            RedisService redisService,
+            UrlResolutionCache urlResolutionCache) {
         this.urlRepository = urlRepository;
         this.redisService = redisService;
+        this.urlResolutionCache = urlResolutionCache;
     }
 
     // GET: Redirect short code to original target URL
     @GetMapping("/{shortCode:[A-Za-z0-9]+}")
     @Transactional(readOnly = true)
     public RedirectView redirect(@PathVariable String shortCode) {
+        String cachedUrl = urlResolutionCache.getOrLoad(shortCode, this::loadFromRedisOrDatabase);
+        if (redisService.isNotFound(cachedUrl)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Short URL not found error 1");
+        }
 
-        // 1. Check Redis
+        return new RedirectView(cachedUrl);
+    }
+
+    private String loadFromRedisOrDatabase(String shortCode) {
         String cachedUrl = redisService.get(shortCode);
-
         if (cachedUrl != null) {
-            // Cached miss -> short code is known to not exist; skip the DB query.
-            if (redisService.isNotFound(cachedUrl)) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Short URL not found error 1");
-            }
-
-            logger.debug("Cache hit for short code {}", shortCode);
-            return new RedirectView(cachedUrl);
+            logger.debug("Redis cache hit for short code {}", shortCode);
+            return cachedUrl;
         }
 
         logger.debug("Cache miss for short code {}", shortCode);
 
-        // 2. Cache miss -> Query MySQL; inactive or expired links behave like missing links.
         Url url = urlRepository.findByShortCodeAndActiveTrue(shortCode).orElse(null);
         Instant now = Instant.now();
         if (url == null || (url.getExpiresAt() != null && !url.getExpiresAt().isAfter(now))) {
             redisService.cacheNotFound(shortCode);
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Short URL not found error 2");
+            return RedisService.NOT_FOUND;
         }
 
-        // Cache no longer than the URL's expiry time.
         redisService.saveUrl(shortCode, url.getUrl(), url.getExpiresAt());
-
         logger.debug("Cached URL for short code {}", shortCode);
-
-        // 4. Redirect
-        return new RedirectView(url.getUrl());
+        return url.getUrl();
     }
 }

@@ -32,6 +32,7 @@ import com.shreyas.url_shortner.url.exception.GlobalExceptionHandler;
 import com.shreyas.url_shortner.url.exception.UrlNotFoundException;
 import com.shreyas.url_shortner.url.service.UrlManagementService;
 import com.shreyas.url_shortner.url.service.RedisService;
+import com.shreyas.url_shortner.url.service.UrlResolutionCache;
 
 @WebMvcTest(controllers = {Controller.class, InstanceController.class, RedirectController.class})
 @Import({
@@ -41,7 +42,8 @@ import com.shreyas.url_shortner.url.service.RedisService;
         RestAccessDeniedHandler.class,
         SecurityErrorResponseWriter.class,
         TokenConfiguration.class,
-        GlobalExceptionHandler.class
+        GlobalExceptionHandler.class,
+        UrlResolutionCache.class
 })
 class SecurityConfigTest {
     @Autowired

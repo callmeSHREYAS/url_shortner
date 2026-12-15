@@ -20,6 +20,7 @@ import org.springframework.web.servlet.view.RedirectView;
 import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.service.RedisService;
+import com.shreyas.url_shortner.url.service.UrlResolutionCache;
 
 @ExtendWith(MockitoExtension.class)
 class RedirectControllerTest {
@@ -33,7 +34,7 @@ class RedirectControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new RedirectController(urlRepository, redisService);
+        controller = new RedirectController(urlRepository, redisService, new UrlResolutionCache());
     }
 
     @Test
@@ -57,6 +58,7 @@ class RedirectControllerTest {
         url.setUrl("https://example.com");
         url.setExpiresAt(Instant.now().minusSeconds(1));
         when(redisService.get("expired1")).thenReturn(null);
+        when(redisService.isNotFound(RedisService.NOT_FOUND)).thenReturn(true);
         when(urlRepository.findByShortCodeAndActiveTrue("expired1")).thenReturn(Optional.of(url));
 
         ResponseStatusException exception = assertThrows(
@@ -70,6 +72,7 @@ class RedirectControllerTest {
     @Test
     void inactiveLinksCannotRedirect() {
         when(redisService.get("deleted1")).thenReturn(null);
+        when(redisService.isNotFound(RedisService.NOT_FOUND)).thenReturn(true);
         when(urlRepository.findByShortCodeAndActiveTrue("deleted1")).thenReturn(Optional.empty());
 
         ResponseStatusException exception = assertThrows(
@@ -81,12 +84,15 @@ class RedirectControllerTest {
     }
 
     @Test
-    void cacheHitRedirectsWithoutQueryingDatabase() {
+    void cachesHotUrlLocallyWithoutRepeatedRedisOrDatabaseCalls() {
         when(redisService.get("cached1")).thenReturn("https://example.com/cached");
 
-        RedirectView redirect = controller.redirect("cached1");
+        RedirectView firstRedirect = controller.redirect("cached1");
+        RedirectView secondRedirect = controller.redirect("cached1");
 
-        assertEquals("https://example.com/cached", redirect.getUrl());
+        assertEquals("https://example.com/cached", firstRedirect.getUrl());
+        assertEquals("https://example.com/cached", secondRedirect.getUrl());
+        verify(redisService).get("cached1");
         verifyNoInteractions(urlRepository);
     }
 }

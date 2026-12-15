@@ -55,6 +55,9 @@ class UrlManagementServiceTest {
     private RedisService redisService;
 
     @Mock
+    private UrlResolutionCache urlResolutionCache;
+
+    @Mock
     private UrlDtoMapper urlDtoMapper;
 
     @Mock
@@ -68,6 +71,7 @@ class UrlManagementServiceTest {
                 urlRepository,
                 urlService,
                 redisService,
+                urlResolutionCache,
                 urlDtoMapper,
                 userRepository);
     }
@@ -95,6 +99,7 @@ class UrlManagementServiceTest {
         assertEquals(owner, savedUrl.getValue().getOwner());
         assertEquals(true, savedUrl.getValue().isActive());
         verify(redisService).saveUrl("abc123", "https://example.com", null);
+        verify(urlResolutionCache).invalidate("abc123");
     }
 
     @Test
@@ -220,6 +225,7 @@ class UrlManagementServiceTest {
         verify(urlRepository).save(savedUrl.capture());
         assertEquals(false, savedUrl.getValue().isActive());
         verify(redisService).delete("launch2026");
+        verify(urlResolutionCache).invalidate("launch2026");
         verify(urlRepository, org.mockito.Mockito.never()).deleteById(4L);
     }
 
@@ -235,6 +241,7 @@ class UrlManagementServiceTest {
         verify(urlRepository).save(url);
         assertEquals(true, url.isActive());
         verify(redisService).delete("launch2026");
+        verify(urlResolutionCache).invalidate("launch2026");
     }
 
     @Test

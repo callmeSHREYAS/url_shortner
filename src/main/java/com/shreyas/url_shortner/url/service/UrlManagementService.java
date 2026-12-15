@@ -35,6 +35,7 @@ public class UrlManagementService {
     private final UrlRepository urlRepository;
     private final UrlService urlService;
     private final RedisService redisService;
+    private final UrlResolutionCache urlResolutionCache;
     private final UrlDtoMapper urlDtoMapper;
     private final UserRepository userRepository;
 
@@ -42,11 +43,13 @@ public class UrlManagementService {
             UrlRepository urlRepository,
             UrlService urlService,
             RedisService redisService,
+            UrlResolutionCache urlResolutionCache,
             UrlDtoMapper urlDtoMapper,
             UserRepository userRepository) {
         this.urlRepository = urlRepository;
         this.urlService = urlService;
         this.redisService = redisService;
+        this.urlResolutionCache = urlResolutionCache;
         this.urlDtoMapper = urlDtoMapper;
         this.userRepository = userRepository;
     }
@@ -75,6 +78,7 @@ public class UrlManagementService {
             shortCode = saveWithGeneratedCode(url);
         }
         redisService.saveUrl(shortCode, url.getUrl(), url.getExpiresAt());
+        urlResolutionCache.invalidate(shortCode);
         return new CreateUrlResponse(shortCode);
     }
 
@@ -115,6 +119,7 @@ public class UrlManagementService {
         url.setActive(false);
         urlRepository.save(url);
         redisService.delete(url.getShortCode());
+        urlResolutionCache.invalidate(url.getShortCode());
     }
 
     public void restoreUrl(Long id, AuthenticatedUser authenticatedUser) {
@@ -135,6 +140,7 @@ public class UrlManagementService {
         url.setActive(true);
         urlRepository.save(url);
         redisService.delete(url.getShortCode());
+        urlResolutionCache.invalidate(url.getShortCode());
     }
 
     private Optional<Url> findAccessibleUrl(Long id, AuthenticatedUser authenticatedUser) {
