@@ -2,6 +2,7 @@ package com.shreyas.url_shortner.url.service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.ThreadLocalRandom;
 
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ public class RedisService {
 
     private static final Duration NOT_FOUND_TTL = Duration.ofSeconds(30);
     private static final Duration MAX_URL_TTL = Duration.ofHours(1);
+    private static final long MAX_TTL_JITTER_SECONDS = 360;
 
     private final RedisTemplate<String, String> redisTemplate;
 
@@ -33,20 +35,27 @@ public class RedisService {
     }
 
     public void saveUrl(String key, String value, Instant expiresAt) {
-        Duration ttl = MAX_URL_TTL;
+        Duration ttl = cacheTtl(expiresAt);
+        if (!ttl.isZero() && !ttl.isNegative()) {
+            save(key, value, ttl);
+        }
+    }
+
+    private Duration cacheTtl(Instant expiresAt) {
+        long jitterSeconds = ThreadLocalRandom.current().nextLong(0, MAX_TTL_JITTER_SECONDS);
+        Duration ttl = MAX_URL_TTL.plusSeconds(jitterSeconds);
+
         if (expiresAt != null) {
             Duration untilExpiry = Duration.between(Instant.now(), expiresAt);
             if (untilExpiry.isNegative() || untilExpiry.isZero()) {
-                return;
+                return Duration.ZERO;
             }
             if (untilExpiry.compareTo(ttl) < 0) {
                 ttl = untilExpiry;
             }
         }
 
-        if (ttl.toMillis() > 0) {
-            save(key, value, ttl);
-        }
+        return ttl;
     }
 
     public void cacheNotFound(String key) {
