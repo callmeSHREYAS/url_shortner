@@ -3,7 +3,11 @@ import { check, sleep } from 'k6';
 
 const baseUrl = (__ENV.BASE_URL || 'http://localhost:8081').replace(/\/+$/, '');
 const targetUrl = __ENV.TARGET_URL || 'https://example.com/k6-load-test';
-let sessionInitialized = false;
+const email = __ENV.K6_EMAIL || 'k6_tester@gmail.com';
+const password = __ENV.K6_PASSWORD || '12345678';
+const displayName = 'k6_tester';
+const tokenRefreshMarginMs = 30_000;
+let currentSession;
 
 export const thresholds = {
   http_req_failed: ['rate<0.01'],
@@ -11,43 +15,39 @@ export const thresholds = {
 };
 
 export function setupLoadTest() {
-  const email = `k6-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}@example.test`;
-  const response = http.post(
-    `${baseUrl}/api/v1/auth/signup`,
-    JSON.stringify({
-      displayName: 'k6 Load Test',
-      email,
-      password: 'K6Run-Only-NotARealSecret-123!',
-    }),
-    { headers: { 'Content-Type': 'application/json' } },
+  const registerResponse = http.post(
+    `${baseUrl}/api/v1/auth/register`,
+    JSON.stringify({ email, displayName, password }),
+    {
+      headers: { 'Content-Type': 'application/json' },
+      responseCallback: http.expectedStatuses(201, 409),
+      tags: { name: 'register-test-account' },
+    },
   );
 
-  if (response.status !== 201) {
-    throw new Error(`Could not create the load-test account (HTTP ${response.status})`);
+  if (registerResponse.status !== 201) {
+    const alreadyRegistered = registerResponse.status === 409
+      && registerResponse.json('message') === 'An account with this email already exists';
+    if (!alreadyRegistered) {
+      throw new Error(
+        `Could not create the load-test account (HTTP ${registerResponse.status}): ${registerResponse.body}`,
+      );
+    }
   }
 
-  const cookies = response.cookies || {};
-  const cookieNames = Object.keys(cookies);
-  const sessionCookie = cookieNames.length > 0 && cookies[cookieNames[0]].length > 0
-    ? cookies[cookieNames[0]][0]
-    : null;
-  if (!sessionCookie) {
-    throw new Error('Signup did not return a session cookie for the load test');
-  }
-
-  return {
-    cookieName: cookieNames[0],
-    cookieValue: sessionCookie.value,
-  };
+  return login();
 }
 
 export function runUrlWorkflow(session) {
-  if (!sessionInitialized) {
-    if (!session || !session.cookieName || !session.cookieValue) {
+  if (!currentSession) {
+    if (!session || !session.accessToken || !session.tokenExpiresAt) {
       throw new Error('The load-test session was not initialized');
     }
-    http.cookieJar().set(baseUrl, session.cookieName, session.cookieValue);
-    sessionInitialized = true;
+    currentSession = session;
+  }
+
+  if (Date.now() + tokenRefreshMarginMs >= currentSession.tokenExpiresAt) {
+    currentSession = login();
   }
 
   const createResponse = http.post(
@@ -57,7 +57,10 @@ export function runUrlWorkflow(session) {
       url: targetUrl,
     }),
     {
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${currentSession.accessToken}`,
+      },
       tags: { name: 'create-url' },
     },
   );
@@ -89,6 +92,7 @@ export function runUrlWorkflow(session) {
   });
 
   const listResponse = http.get(`${baseUrl}/api/v1/url?page=0&size=10`, {
+    headers: { Authorization: `Bearer ${currentSession.accessToken}` },
     tags: { name: 'list-urls' },
   });
 
@@ -97,4 +101,29 @@ export function runUrlWorkflow(session) {
   });
 
   sleep(1);
+}
+
+function login() {
+  const response = http.post(
+    `${baseUrl}/api/v1/auth/login`,
+    JSON.stringify({ email, password }),
+    {
+      headers: { 'Content-Type': 'application/json' },
+      tags: { name: 'login-test-account' },
+    },
+  );
+
+  if (response.status !== 200) {
+    throw new Error(`Could not sign in the load-test account (HTTP ${response.status}): ${response.body}`);
+  }
+
+  const auth = response.json();
+  if (!auth.accessToken || !auth.expiresInSeconds) {
+    throw new Error('Sign-in did not return an access token and expiry');
+  }
+
+  return {
+    accessToken: auth.accessToken,
+    tokenExpiresAt: Date.now() + auth.expiresInSeconds * 1000,
+  };
 }
