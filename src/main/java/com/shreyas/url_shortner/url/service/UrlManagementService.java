@@ -86,11 +86,11 @@ public class UrlManagementService {
     public Page<UrlResponse> getAllUrls(AuthenticatedUser authenticatedUser, int page, int size) {
         validatePagination(page, size);
         if (isAdmin(authenticatedUser)) {
-            return urlRepository.findAllByActiveTrue(pageRequest(page, size))
+            return urlRepository.findAllByDeletedAtIsNull(pageRequest(page, size))
                     .map(urlDtoMapper::toResponse);
         }
         Long ownerId = requireUserId(authenticatedUser);
-        return urlRepository.findAllByOwner_IdAndActiveTrue(ownerId, pageRequest(page, size))
+        return urlRepository.findAllByOwner_IdAndDeletedAtIsNull(ownerId, pageRequest(page, size))
                 .map(urlDtoMapper::toResponse);
     }
 
@@ -98,11 +98,11 @@ public class UrlManagementService {
     public Page<UrlResponse> getDeletedUrls(AuthenticatedUser authenticatedUser, int page, int size) {
         validatePagination(page, size);
         if (isAdmin(authenticatedUser)) {
-            return urlRepository.findAllByActiveFalse(pageRequest(page, size))
+            return urlRepository.findAllByDeletedAtIsNotNull(pageRequest(page, size))
                     .map(urlDtoMapper::toResponse);
         }
         Long ownerId = requireUserId(authenticatedUser);
-        return urlRepository.findAllByOwner_IdAndActiveFalse(ownerId, pageRequest(page, size))
+        return urlRepository.findAllByOwner_IdAndDeletedAtIsNotNull(ownerId, pageRequest(page, size))
                 .map(urlDtoMapper::toResponse);
     }
 
@@ -113,11 +113,11 @@ public class UrlManagementService {
                 .orElseThrow(() -> new UrlNotFoundException("URL not found with id " + id));
     }
 
+    @Transactional
     public void deleteUrl(Long id, AuthenticatedUser authenticatedUser) {
         Url url = findAccessibleUrl(id, authenticatedUser)
                 .orElseThrow(() -> new UrlNotFoundException("URL not found with id " + id));
-        url.setActive(false);
-        urlRepository.save(url);
+        urlRepository.softDeleteById(url.getId());
         redisService.delete(url.getShortCode());
         urlResolutionCache.invalidate(url.getShortCode());
     }
@@ -125,9 +125,9 @@ public class UrlManagementService {
     public void restoreUrl(Long id, AuthenticatedUser authenticatedUser) {
         Optional<Url> deletedUrl;
         if (isAdmin(authenticatedUser)) {
-            deletedUrl = urlRepository.findByIdAndActiveFalse(id);
+            deletedUrl = urlRepository.findByIdAndDeletedAtIsNotNull(id);
         } else {
-            deletedUrl = urlRepository.findByIdAndOwner_IdAndActiveFalse(
+            deletedUrl = urlRepository.findByIdAndOwner_IdAndDeletedAtIsNotNull(
                     id,
                     requireUserId(authenticatedUser));
         }
@@ -137,7 +137,7 @@ public class UrlManagementService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "An expired link cannot be restored");
         }
 
-        url.setActive(true);
+        url.setDeletedAt(null);
         urlRepository.save(url);
         redisService.delete(url.getShortCode());
         urlResolutionCache.invalidate(url.getShortCode());

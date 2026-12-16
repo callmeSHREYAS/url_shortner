@@ -46,8 +46,8 @@ public class Url {
     @Column(name = "expires_at", columnDefinition = "datetime(6)")
     private Instant expiresAt;
 
-    @Column(name = "is_active", nullable = false)
-    private boolean active = true;
+    @Column(name = "deleted_at", columnDefinition = "datetime(6)")
+    private Instant deletedAt;
 
     public Url() {
     }
@@ -111,12 +111,12 @@ public class Url {
         this.expiresAt = expiresAt;
     }
 
-    public boolean isActive() {
-        return active;
+    public Instant getDeletedAt() {
+        return deletedAt;
     }
 
-    public void setActive(boolean active) {
-        this.active = active;
+    public void setDeletedAt(Instant deletedAt) {
+        this.deletedAt = deletedAt;
     }
 
 }

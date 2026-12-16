@@ -131,7 +131,7 @@ class SecurityConfigTest {
         when(jwtService.validateAccessToken("admin-token")).thenReturn(claims(Role.ADMIN));
         when(urlManagementService.getUrlById(44L, new AuthenticatedUser(42L, Role.ADMIN)))
                 .thenReturn(new UrlResponse(44L, "Legacy", "https://example.com", "legacy1",
-                        Instant.now(), null, true));
+                        Instant.now(), null, null));
 
         mockMvc.perform(get("/api/v1/url/id/44")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer admin-token"))

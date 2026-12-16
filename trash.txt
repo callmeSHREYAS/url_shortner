@@ -1,0 +1,7 @@
+            delete                       restore (within 1 hour)
+ ACTIVE ───────────────► TRASHED ───────────────────────────────► ACTIVE
+ deleted_at = NULL       deleted_at = T
+                            │
+                            │ purge (after 1 hour)
+                            ▼
+                      GONE (row removed)

@@ -10,5 +10,5 @@ public record UrlResponse(
         String shortCode,
         Instant createdAt,
         Instant expiresAt,
-        boolean active) {
+        Instant deletedAt) {
 }

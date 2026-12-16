@@ -3,6 +3,10 @@ package com.shreyas.url_shortner.url;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
 
 public interface UrlRepository extends JpaRepository<Url, Long> {
@@ -10,19 +14,24 @@ public interface UrlRepository extends JpaRepository<Url, Long> {
 
     Optional<Url> findByShortCode(String shortCode);
 
-    Optional<Url> findByShortCodeAndActiveTrue(String shortCode);
+    Optional<Url> findByShortCodeAndDeletedAtIsNull(String shortCode);
 
     Optional<Url> findByIdAndOwner_Id(Long id, Long ownerId);
 
-    Optional<Url> findByIdAndOwner_IdAndActiveFalse(Long id, Long ownerId);
+    Optional<Url> findByIdAndOwner_IdAndDeletedAtIsNotNull(Long id, Long ownerId);
 
-    Optional<Url> findByIdAndActiveFalse(Long id);
+    Optional<Url> findByIdAndDeletedAtIsNotNull(Long id);
 
-    Page<Url> findAllByOwner_IdAndActiveTrue(Long ownerId, Pageable pageable);
+    Page<Url> findAllByOwner_IdAndDeletedAtIsNull(Long ownerId, Pageable pageable);
 
-    Page<Url> findAllByOwner_IdAndActiveFalse(Long ownerId, Pageable pageable);
+    Page<Url> findAllByOwner_IdAndDeletedAtIsNotNull(Long ownerId, Pageable pageable);
 
-    Page<Url> findAllByActiveTrue(Pageable pageable);
+    Page<Url> findAllByDeletedAtIsNull(Pageable pageable);
 
-    Page<Url> findAllByActiveFalse(Pageable pageable);
+    Page<Url> findAllByDeletedAtIsNotNull(Pageable pageable);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE urls SET deleted_at = NOW(6) WHERE id = :id", nativeQuery = true)
+    int softDeleteById(@Param("id") Long id);
 }

@@ -16,6 +16,6 @@ public class UrlDtoMapper {
                 url.getShortCode(),
                 url.getCreatedAt(),
                 url.getExpiresAt(),
-                url.isActive());
+                url.getDeletedAt());
     }
 }

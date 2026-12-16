@@ -544,7 +544,7 @@ DELETE /api/v1/url/delete/{id}
 POST /api/v1/url/restore/{id}
 ```
 
-Delete sets `is_active=false` and removes the Redis cache entry; it does not remove the row or release its short code. Restore sets `is_active=true` and clears any cached miss. Expired links cannot be restored.
+Delete sets `deleted_at` to the database's current timestamp and removes the Redis cache entry; it does not remove the row or release its short code. Restore clears `deleted_at` and clears any cached miss. Expired links cannot be restored.
 
 ---
 

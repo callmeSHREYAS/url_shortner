@@ -97,7 +97,7 @@ class UrlManagementServiceTest {
         assertEquals("https://example.com", savedUrl.getValue().getUrl());
         assertEquals("abc123", savedUrl.getValue().getShortCode());
         assertEquals(owner, savedUrl.getValue().getOwner());
-        assertEquals(true, savedUrl.getValue().isActive());
+        assertEquals(null, savedUrl.getValue().getDeletedAt());
         verify(redisService).saveUrl("abc123", "https://example.com", null);
         verify(urlResolutionCache).invalidate("abc123");
     }
@@ -201,45 +201,44 @@ class UrlManagementServiceTest {
 
     @Test
     void getAllUrlsReturnsNewestLinksFirst() {
-        when(urlRepository.findAllByOwner_IdAndActiveTrue(eq(7L), any(Pageable.class)))
+        when(urlRepository.findAllByOwner_IdAndDeletedAtIsNull(eq(7L), any(Pageable.class)))
                 .thenReturn(Page.empty());
 
         urlManagementService.getAllUrls(USER, 0, 50);
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(urlRepository).findAllByOwner_IdAndActiveTrue(eq(7L), pageable.capture());
+        verify(urlRepository).findAllByOwner_IdAndDeletedAtIsNull(eq(7L), pageable.capture());
         assertEquals(
                 Sort.Direction.DESC,
                 pageable.getValue().getSort().getOrderFor("createdAt").getDirection());
     }
 
     @Test
-    void deleteUrlMarksOwnedLinkInactiveAndInvalidatesCache() {
+    void deleteUrlMarksOwnedLinkDeletedAndInvalidatesCache() {
         Url url = new Url();
+        url.setId(4L);
         url.setShortCode("launch2026");
         when(urlRepository.findByIdAndOwner_Id(4L, 7L)).thenReturn(Optional.of(url));
 
         urlManagementService.deleteUrl(4L, USER);
 
-        ArgumentCaptor<Url> savedUrl = ArgumentCaptor.forClass(Url.class);
-        verify(urlRepository).save(savedUrl.capture());
-        assertEquals(false, savedUrl.getValue().isActive());
+        verify(urlRepository).softDeleteById(4L);
         verify(redisService).delete("launch2026");
         verify(urlResolutionCache).invalidate("launch2026");
         verify(urlRepository, org.mockito.Mockito.never()).deleteById(4L);
     }
 
     @Test
-    void restoreUrlReactivatesLinkAndInvalidatesCache() {
+    void restoreUrlClearsDeletionTimestampAndInvalidatesCache() {
         Url url = new Url();
         url.setShortCode("launch2026");
-        url.setActive(false);
-        when(urlRepository.findByIdAndOwner_IdAndActiveFalse(4L, 7L)).thenReturn(Optional.of(url));
+        url.setDeletedAt(Instant.now());
+        when(urlRepository.findByIdAndOwner_IdAndDeletedAtIsNotNull(4L, 7L)).thenReturn(Optional.of(url));
 
         urlManagementService.restoreUrl(4L, USER);
 
         verify(urlRepository).save(url);
-        assertEquals(true, url.isActive());
+        assertEquals(null, url.getDeletedAt());
         verify(redisService).delete("launch2026");
         verify(urlResolutionCache).invalidate("launch2026");
     }
@@ -248,9 +247,9 @@ class UrlManagementServiceTest {
     void expiredUrlCannotBeRestored() {
         Url url = new Url();
         url.setShortCode("launch2026");
-        url.setActive(false);
+        url.setDeletedAt(Instant.now());
         url.setExpiresAt(Instant.now().minusSeconds(1));
-        when(urlRepository.findByIdAndOwner_IdAndActiveFalse(4L, 7L)).thenReturn(Optional.of(url));
+        when(urlRepository.findByIdAndOwner_IdAndDeletedAtIsNotNull(4L, 7L)).thenReturn(Optional.of(url));
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
@@ -274,7 +273,7 @@ class UrlManagementServiceTest {
         legacyUrl.setId(45L);
         when(urlRepository.findById(45L)).thenReturn(Optional.of(legacyUrl));
         when(urlDtoMapper.toResponse(legacyUrl)).thenReturn(
-                new UrlResponse(45L, "Legacy", "https://example.com", "legacy1", Instant.now(), null, true));
+                new UrlResponse(45L, "Legacy", "https://example.com", "legacy1", Instant.now(), null, null));
 
         urlManagementService.getUrlById(45L, ADMIN);
 
@@ -283,13 +282,13 @@ class UrlManagementServiceTest {
 
     @Test
     void adminListUsesUnscopedQueryIncludingLegacyOwnedRows() {
-        when(urlRepository.findAllByActiveTrue(any(Pageable.class))).thenReturn(Page.empty());
+        when(urlRepository.findAllByDeletedAtIsNull(any(Pageable.class))).thenReturn(Page.empty());
 
         urlManagementService.getAllUrls(ADMIN, 0, 50);
 
-        verify(urlRepository).findAllByActiveTrue(any(Pageable.class));
+        verify(urlRepository).findAllByDeletedAtIsNull(any(Pageable.class));
         verify(urlRepository, org.mockito.Mockito.never())
-                .findAllByOwner_IdAndActiveTrue(any(Long.class), any(Pageable.class));
+                .findAllByOwner_IdAndDeletedAtIsNull(any(Long.class), any(Pageable.class));
     }
 
     @Test
@@ -297,12 +296,12 @@ class UrlManagementServiceTest {
         Url legacyUrl = new Url();
         legacyUrl.setId(46L);
         legacyUrl.setShortCode("legacy1");
-        legacyUrl.setActive(false);
-        when(urlRepository.findByIdAndActiveFalse(46L)).thenReturn(Optional.of(legacyUrl));
+        legacyUrl.setDeletedAt(Instant.now());
+        when(urlRepository.findByIdAndDeletedAtIsNotNull(46L)).thenReturn(Optional.of(legacyUrl));
 
         urlManagementService.restoreUrl(46L, ADMIN);
 
-        assertEquals(true, legacyUrl.isActive());
+        assertEquals(null, legacyUrl.getDeletedAt());
         verify(urlRepository).save(legacyUrl);
         verify(redisService).delete("legacy1");
     }

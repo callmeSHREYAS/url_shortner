@@ -55,7 +55,7 @@ public class RedirectController {
 
         logger.debug("Cache miss for short code {}", shortCode);
 
-        Url url = urlRepository.findByShortCodeAndActiveTrue(shortCode).orElse(null);
+        Url url = urlRepository.findByShortCodeAndDeletedAtIsNull(shortCode).orElse(null);
         Instant now = Instant.now();
         if (url == null || (url.getExpiresAt() != null && !url.getExpiresAt().isAfter(now))) {
             redisService.cacheNotFound(shortCode);

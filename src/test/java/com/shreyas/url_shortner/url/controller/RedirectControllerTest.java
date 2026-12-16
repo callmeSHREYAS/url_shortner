@@ -44,7 +44,7 @@ class RedirectControllerTest {
         Instant expiresAt = Instant.now().plusSeconds(120);
         url.setExpiresAt(expiresAt);
         when(redisService.get("Alias7")).thenReturn(null);
-        when(urlRepository.findByShortCodeAndActiveTrue("Alias7")).thenReturn(Optional.of(url));
+        when(urlRepository.findByShortCodeAndDeletedAtIsNull("Alias7")).thenReturn(Optional.of(url));
 
         RedirectView redirect = controller.redirect("Alias7");
 
@@ -59,7 +59,7 @@ class RedirectControllerTest {
         url.setExpiresAt(Instant.now().minusSeconds(1));
         when(redisService.get("expired1")).thenReturn(null);
         when(redisService.isNotFound(RedisService.NOT_FOUND)).thenReturn(true);
-        when(urlRepository.findByShortCodeAndActiveTrue("expired1")).thenReturn(Optional.of(url));
+        when(urlRepository.findByShortCodeAndDeletedAtIsNull("expired1")).thenReturn(Optional.of(url));
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
@@ -70,10 +70,10 @@ class RedirectControllerTest {
     }
 
     @Test
-    void inactiveLinksCannotRedirect() {
+    void deletedLinksCannotRedirect() {
         when(redisService.get("deleted1")).thenReturn(null);
         when(redisService.isNotFound(RedisService.NOT_FOUND)).thenReturn(true);
-        when(urlRepository.findByShortCodeAndActiveTrue("deleted1")).thenReturn(Optional.empty());
+        when(urlRepository.findByShortCodeAndDeletedAtIsNull("deleted1")).thenReturn(Optional.empty());
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
