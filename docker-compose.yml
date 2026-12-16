@@ -229,10 +229,13 @@ services:
       start_period: 45s
 
 
+  
   nginx:
     image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
 
     container_name: nginx-load-balancer
+
+    restart: unless-stopped
 
     ports:
       - "8081:8081"
@@ -251,6 +254,7 @@ services:
         condition: service_healthy
       app5:
         condition: service_healthy
+
       
   zookeeper1:
     image: zookeeper:3.9.7@sha256:3b6f2194309c5db3314a1c3a27ac6698b3e1145679983782a9402510b8789086
