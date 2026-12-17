@@ -1,5 +1,6 @@
 package com.shreyas.url_shortner.url.service;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -66,5 +68,28 @@ class RedisServiceTest {
         redisService.saveUrl("code", "https://example.com", Instant.now().minusSeconds(1));
 
         verifyNoInteractions(valueOperations);
+    }
+
+    @Test
+    void treatsRedisReadFailureAsCacheMiss() {
+        when(redisTemplate.opsForValue()).thenThrow(new DataAccessResourceFailureException("Redis unavailable"));
+
+        assertNull(redisService.get("code"));
+    }
+
+    @Test
+    void ignoresRedisWriteFailure() {
+        when(redisTemplate.opsForValue()).thenThrow(new DataAccessResourceFailureException("Redis unavailable"));
+
+        redisService.save("code", "https://example.com", Duration.ofMinutes(1));
+
+        verifyNoInteractions(valueOperations);
+    }
+
+    @Test
+    void ignoresRedisDeleteFailure() {
+        when(redisTemplate.delete("code")).thenThrow(new DataAccessResourceFailureException("Redis unavailable"));
+
+        redisService.delete("code");
     }
 }

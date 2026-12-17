@@ -4,11 +4,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ThreadLocalRandom;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
 @Service
 public class RedisService {
+    private static final Logger logger = LoggerFactory.getLogger(RedisService.class);
 
     /** Sentinel value cached when a key is known not to exist upstream. */
     public static final String NOT_FOUND = "__NOT_FOUND__";
@@ -27,7 +31,11 @@ public class RedisService {
         if (ttl.isZero() || ttl.isNegative()) {
             throw new IllegalArgumentException("Cache TTL must be positive");
         }
-        redisTemplate.opsForValue().set(key, value, ttl);
+        try {
+            redisTemplate.opsForValue().set(key, value, ttl);
+        } catch (DataAccessException exception) {
+            logger.warn("Redis cache write failed for key {}.", key, exception);
+        }
     }
 
     public void save(String key, String value) {
@@ -59,7 +67,11 @@ public class RedisService {
     }
 
     public void cacheNotFound(String key) {
-        redisTemplate.opsForValue().set(key, NOT_FOUND, NOT_FOUND_TTL);
+        try {
+            redisTemplate.opsForValue().set(key, NOT_FOUND, NOT_FOUND_TTL);
+        } catch (DataAccessException exception) {
+            logger.warn("Redis negative-cache write failed for key {}.", key, exception);
+        }
     }
 
     public boolean isNotFound(String value) {
@@ -67,10 +79,19 @@ public class RedisService {
     }
 
     public String get(String key) {
-        return redisTemplate.opsForValue().get(key);
+        try {
+            return redisTemplate.opsForValue().get(key);
+        } catch (DataAccessException exception) {
+            logger.warn("Redis cache read failed for key {}; treating it as a cache miss.", key, exception);
+            return null;
+        }
     }
 
     public void delete(String key) {
-        redisTemplate.delete(key);
+        try {
+            redisTemplate.delete(key);
+        } catch (DataAccessException exception) {
+            logger.warn("Redis cache delete failed for key {}.", key, exception);
+        }
     }
 }
