@@ -306,6 +306,26 @@ class UrlManagementServiceTest {
         verify(redisService).delete("legacy1");
     }
 
+    @Test
+    void purgeDeletedUrlsRepeatsFullBatchesUntilFewerThanOneThousandAreDeleted() {
+        when(urlRepository.purgeDeletedBeforeRetention(3600)).thenReturn(1000, 1000, 250);
+
+        int purgedCount = urlManagementService.purgeDeletedUrls();
+
+        assertEquals(2250, purgedCount);
+        verify(urlRepository, times(3)).purgeDeletedBeforeRetention(3600);
+    }
+
+    @Test
+    void purgeDeletedUrlsStopsWhenNoRowsAreDeleted() {
+        when(urlRepository.purgeDeletedBeforeRetention(3600)).thenReturn(0);
+
+        int purgedCount = urlManagementService.purgeDeletedUrls();
+
+        assertEquals(0, purgedCount);
+        verify(urlRepository).purgeDeletedBeforeRetention(3600);
+    }
+
     private User user(Long id) {
         User user = new User();
         user.setId(id);

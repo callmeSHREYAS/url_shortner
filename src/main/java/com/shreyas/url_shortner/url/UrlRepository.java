@@ -34,4 +34,14 @@ public interface UrlRepository extends JpaRepository<Url, Long> {
     @Transactional
     @Query(value = "UPDATE urls SET deleted_at = NOW(6) WHERE id = :id", nativeQuery = true)
     int softDeleteById(@Param("id") Long id);
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            DELETE FROM urls
+            WHERE deleted_at IS NOT NULL
+              AND deleted_at < DATE_SUB(NOW(6), INTERVAL :retentionSeconds SECOND)
+            LIMIT 1000
+            """, nativeQuery = true)
+    int purgeDeletedBeforeRetention(@Param("retentionSeconds") int retentionSeconds);
 }
