@@ -5,11 +5,14 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -29,6 +32,7 @@ import com.shreyas.url_shortner.url.exception.UrlNotFoundException;
 
 @Service
 public class UrlManagementService {
+    private static final Logger logger = LoggerFactory.getLogger(UrlManagementService.class);
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DELETE_PURGE_BATCH_SIZE = 1000;
     private static final int DELETED_URL_RETENTION_SECONDS = 60 * 60;
@@ -153,6 +157,14 @@ public class UrlManagementService {
             totalDeleted += deletedInBatch;
         } while (deletedInBatch == DELETE_PURGE_BATCH_SIZE);
         return totalDeleted;
+    }
+    
+    @Scheduled(fixedDelay = 60_000)
+    public void purgeDeletedUrlsOnSchedule() {
+        int purgedCount = purgeDeletedUrls();
+        if (purgedCount > 0) {
+            logger.info("Purged {} deleted URLs past their retention period.", purgedCount);
+        }
     }
 
     private Optional<Url> findAccessibleUrl(Long id, AuthenticatedUser authenticatedUser) {

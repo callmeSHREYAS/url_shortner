@@ -326,6 +326,15 @@ class UrlManagementServiceTest {
         verify(urlRepository).purgeDeletedBeforeRetention(3600);
     }
 
+    @Test
+    void scheduledPurgeRunsTheDeletedUrlPurge() {
+        when(urlRepository.purgeDeletedBeforeRetention(3600)).thenReturn(12);
+
+        urlManagementService.purgeDeletedUrlsOnSchedule();
+
+        verify(urlRepository).purgeDeletedBeforeRetention(3600);
+    }
+
     private User user(Long id) {
         User user = new User();
         user.setId(id);
