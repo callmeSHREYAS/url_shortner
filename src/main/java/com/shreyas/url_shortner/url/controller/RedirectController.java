@@ -36,7 +36,6 @@ public class RedirectController {
 
     // GET: Redirect short code to original target URL
     @GetMapping("/{shortCode:[A-Za-z0-9]+}")
-    @Transactional(readOnly = true)
     public RedirectView redirect(@PathVariable String shortCode) {
         String cachedUrl = urlResolutionCache.getOrLoad(shortCode, this::loadFromRedisOrDatabase);
         if (redisService.isNotFound(cachedUrl)) {
