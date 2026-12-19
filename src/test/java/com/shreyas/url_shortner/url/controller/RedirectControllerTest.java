@@ -20,6 +20,7 @@ import org.springframework.web.servlet.view.RedirectView;
 import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.service.RedisService;
+import com.shreyas.url_shortner.url.service.RedisFallbackGuard;
 import com.shreyas.url_shortner.url.service.UrlResolutionCache;
 
 @ExtendWith(MockitoExtension.class)
@@ -34,7 +35,8 @@ class RedirectControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new RedirectController(urlRepository, redisService, new UrlResolutionCache());
+        controller = new RedirectController(urlRepository, redisService, new UrlResolutionCache(),
+                new RedisFallbackGuard());
     }
 
     @Test
@@ -43,7 +45,7 @@ class RedirectControllerTest {
         url.setUrl("https://example.com");
         Instant expiresAt = Instant.now().plusSeconds(120);
         url.setExpiresAt(expiresAt);
-        when(redisService.get("Alias7")).thenReturn(null);
+        when(redisService.getResult("Alias7")).thenReturn(RedisService.RedisReadResult.miss());
         when(urlRepository.findByShortCodeAndDeletedAtIsNull("Alias7")).thenReturn(Optional.of(url));
 
         RedirectView redirect = controller.redirect("Alias7");
@@ -57,8 +59,7 @@ class RedirectControllerTest {
         Url url = new Url();
         url.setUrl("https://example.com");
         url.setExpiresAt(Instant.now().minusSeconds(1));
-        when(redisService.get("expired1")).thenReturn(null);
-        when(redisService.isNotFound(RedisService.NOT_FOUND)).thenReturn(true);
+        when(redisService.getResult("expired1")).thenReturn(RedisService.RedisReadResult.miss());
         when(urlRepository.findByShortCodeAndDeletedAtIsNull("expired1")).thenReturn(Optional.of(url));
 
         ResponseStatusException exception = assertThrows(
@@ -71,8 +72,7 @@ class RedirectControllerTest {
 
     @Test
     void deletedLinksCannotRedirect() {
-        when(redisService.get("deleted1")).thenReturn(null);
-        when(redisService.isNotFound(RedisService.NOT_FOUND)).thenReturn(true);
+        when(redisService.getResult("deleted1")).thenReturn(RedisService.RedisReadResult.miss());
         when(urlRepository.findByShortCodeAndDeletedAtIsNull("deleted1")).thenReturn(Optional.empty());
 
         ResponseStatusException exception = assertThrows(
@@ -85,14 +85,15 @@ class RedirectControllerTest {
 
     @Test
     void cachesHotUrlLocallyWithoutRepeatedRedisOrDatabaseCalls() {
-        when(redisService.get("cached1")).thenReturn("https://example.com/cached");
+        when(redisService.getResult("cached1")).thenReturn(
+                RedisService.RedisReadResult.hit("https://example.com/cached"));
 
         RedirectView firstRedirect = controller.redirect("cached1");
         RedirectView secondRedirect = controller.redirect("cached1");
 
         assertEquals("https://example.com/cached", firstRedirect.getUrl());
         assertEquals("https://example.com/cached", secondRedirect.getUrl());
-        verify(redisService).get("cached1");
+        verify(redisService).getResult("cached1");
         verifyNoInteractions(urlRepository);
     }
 }

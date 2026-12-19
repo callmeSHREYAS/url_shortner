@@ -2,7 +2,6 @@ package com.shreyas.url_shortner.url.service;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.concurrent.ThreadLocalRandom;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,12 +13,13 @@ import org.springframework.stereotype.Service;
 public class RedisService {
     private static final Logger logger = LoggerFactory.getLogger(RedisService.class);
 
-    /** Sentinel value cached when a key is known not to exist upstream. */
+    /** A negative-cache marker is only used after Redis confirms a cache miss and MySQL confirms absence. */
     public static final String NOT_FOUND = "__NOT_FOUND__";
 
     private static final Duration NOT_FOUND_TTL = Duration.ofSeconds(30);
     private static final Duration MAX_URL_TTL = Duration.ofHours(1);
-    private static final long MAX_TTL_JITTER_SECONDS = 360;
+    private static final int MAX_ATTEMPTS = 3;
+    private static final long RETRY_WINDOW_MILLIS = 10_000;
 
     private final RedisTemplate<String, String> redisTemplate;
 
@@ -32,9 +32,12 @@ public class RedisService {
             throw new IllegalArgumentException("Cache TTL must be positive");
         }
         try {
-            redisTemplate.opsForValue().set(key, value, ttl);
-        } catch (DataAccessException exception) {
-            logger.warn("Redis cache write failed for key {}.", key, exception);
+            executeWithRetry(() -> {
+                redisTemplate.opsForValue().set(key, value, ttl);
+                return true;
+            }, "cache write", key);
+        } catch (RedisUnavailableException exception) {
+            logger.warn("Redis cache write remained unavailable for key {}; database write remains authoritative.", key);
         }
     }
 
@@ -49,9 +52,9 @@ public class RedisService {
         }
     }
 
+    /** Applies the fixed one-hour cache TTL and caps it at the database mapping's expiry time. */
     private Duration cacheTtl(Instant expiresAt) {
-        long jitterSeconds = ThreadLocalRandom.current().nextLong(0, MAX_TTL_JITTER_SECONDS);
-        Duration ttl = MAX_URL_TTL.plusSeconds(jitterSeconds);
+        Duration ttl = MAX_URL_TTL;
 
         if (expiresAt != null) {
             Duration untilExpiry = Duration.between(Instant.now(), expiresAt);
@@ -68,9 +71,12 @@ public class RedisService {
 
     public void cacheNotFound(String key) {
         try {
-            redisTemplate.opsForValue().set(key, NOT_FOUND, NOT_FOUND_TTL);
-        } catch (DataAccessException exception) {
-            logger.warn("Redis negative-cache write failed for key {}.", key, exception);
+            executeWithRetry(() -> {
+                redisTemplate.opsForValue().set(key, NOT_FOUND, NOT_FOUND_TTL);
+                return true;
+            }, "negative-cache write", key);
+        } catch (RedisUnavailableException exception) {
+            logger.warn("Redis negative-cache write remained unavailable for key {}.", key);
         }
     }
 
@@ -79,19 +85,100 @@ public class RedisService {
     }
 
     public String get(String key) {
+        RedisReadResult result = getResult(key);
+        return result.status() == RedisReadStatus.HIT ? result.value() : null;
+    }
+
+    /** Explicit Redis read state prevents connection failures from being reported as cache misses. */
+    public RedisReadResult getResult(String key) {
         try {
-            return redisTemplate.opsForValue().get(key);
-        } catch (DataAccessException exception) {
-            logger.warn("Redis cache read failed for key {}; treating it as a cache miss.", key, exception);
-            return null;
+            String value = executeWithRetry(() -> redisTemplate.opsForValue().get(key),
+                    "cache read", key);
+            if (value == null) {
+                return RedisReadResult.miss();
+            }
+            return RedisReadResult.hit(value);
+        } catch (RedisUnavailableException exception) {
+            return RedisReadResult.unavailable();
         }
     }
 
-    public void delete(String key) {
+    public boolean delete(String key) {
         try {
-            redisTemplate.delete(key);
-        } catch (DataAccessException exception) {
-            logger.warn("Redis cache delete failed for key {}.", key, exception);
+            executeWithRetry(() -> redisTemplate.delete(key), "cache delete", key);
+            return true;
+        } catch (RedisUnavailableException exception) {
+            logger.warn("Redis cache invalidation remained unavailable for key {}; retry queue required.", key);
+            return false;
+        }
+    }
+
+    /**
+     * Runs a Redis operation at most three times within ten seconds.
+     * Backoff keeps failover retries from becoming a request storm.
+     */
+    private <T> T executeWithRetry(java.util.function.Supplier<T> operation,
+                                   String operationName,
+                                   String key) {
+        long startedAt = System.nanoTime();
+        DataAccessException lastException = null;
+
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            try {
+                T result = operation.get();
+                if (attempt > 1) {
+                    logger.info("Redis {} recovered for key {} on attempt {}.", operationName, key, attempt);
+                }
+                return result;
+            } catch (DataAccessException exception) {
+                lastException = exception;
+                logger.warn("Redis {} failed for key {} (attempt {}).",
+                        operationName, key, attempt);
+            }
+
+            long elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000;
+            if (attempt == MAX_ATTEMPTS || elapsedMillis >= RETRY_WINDOW_MILLIS) {
+                break;
+            }
+
+            long delayMillis = Math.min(100L * attempt, RETRY_WINDOW_MILLIS - elapsedMillis);
+            if (delayMillis > 0) {
+                try {
+                    Thread.sleep(delayMillis);
+                } catch (InterruptedException interruptedException) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+
+        throw new RedisUnavailableException("Redis " + operationName + " unavailable for key " + key,
+                lastException);
+    }
+
+    public enum RedisReadStatus {
+        HIT,
+        MISS,
+        UNAVAILABLE
+    }
+
+    public record RedisReadResult(RedisReadStatus status, String value) {
+        public static RedisReadResult hit(String value) {
+            return new RedisReadResult(RedisReadStatus.HIT, value);
+        }
+
+        public static RedisReadResult miss() {
+            return new RedisReadResult(RedisReadStatus.MISS, null);
+        }
+
+        public static RedisReadResult unavailable() {
+            return new RedisReadResult(RedisReadStatus.UNAVAILABLE, null);
+        }
+    }
+
+    public static class RedisUnavailableException extends RuntimeException {
+        public RedisUnavailableException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 }

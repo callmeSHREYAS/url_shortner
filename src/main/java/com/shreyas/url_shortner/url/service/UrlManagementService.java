@@ -8,6 +8,7 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -44,6 +45,7 @@ public class UrlManagementService {
     private final UrlResolutionCache urlResolutionCache;
     private final UrlDtoMapper urlDtoMapper;
     private final UserRepository userRepository;
+    private final RedisInvalidationQueue redisInvalidationQueue;
 
     public UrlManagementService(
             UrlRepository urlRepository,
@@ -51,13 +53,15 @@ public class UrlManagementService {
             RedisService redisService,
             UrlResolutionCache urlResolutionCache,
             UrlDtoMapper urlDtoMapper,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            RedisInvalidationQueue redisInvalidationQueue) {
         this.urlRepository = urlRepository;
         this.urlService = urlService;
         this.redisService = redisService;
         this.urlResolutionCache = urlResolutionCache;
         this.urlDtoMapper = urlDtoMapper;
         this.userRepository = userRepository;
+        this.redisInvalidationQueue = redisInvalidationQueue;
     }
 
     public CreateUrlResponse createUrl(CreateUrlRequest request, AuthenticatedUser authenticatedUser) {
@@ -123,8 +127,9 @@ public class UrlManagementService {
     public void deleteUrl(Long id, AuthenticatedUser authenticatedUser) {
         Url url = findAccessibleUrl(id, authenticatedUser)
                 .orElseThrow(() -> new UrlNotFoundException("URL not found with id " + id));
+        // Database authority: soft-delete succeeds first, then Redis invalidation is retried.
         urlRepository.softDeleteById(url.getId());
-        redisService.delete(url.getShortCode());
+        redisInvalidationQueue.queue(url.getShortCode());
         urlResolutionCache.invalidate(url.getShortCode());
     }
 
@@ -144,8 +149,9 @@ public class UrlManagementService {
         }
 
         url.setDeletedAt(null);
+        // Restore only persists in MySQL after validation; Redis is populated on a later lookup.
         urlRepository.save(url);
-        redisService.delete(url.getShortCode());
+        redisInvalidationQueue.queue(url.getShortCode());
         urlResolutionCache.invalidate(url.getShortCode());
     }
 
@@ -204,13 +210,28 @@ public class UrlManagementService {
     }
 
     private void saveUrl(Url url, boolean customAlias) {
-        try {
-            urlRepository.saveAndFlush(url);
-        } catch (DataIntegrityViolationException e) {
-            if (customAlias) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "That custom alias is already in use", e);
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                urlRepository.saveAndFlush(url);
+                return;
+            } catch (DataIntegrityViolationException e) {
+                if (customAlias) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "That custom alias is already in use", e);
+                }
+                throw e;
+            } catch (DataAccessException exception) {
+                if (attempt == 2) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                            "Database unavailable; URL mapping was not created", exception);
+                }
+                try {
+                    Thread.sleep(1_000);
+                } catch (InterruptedException interruptedException) {
+                    Thread.currentThread().interrupt();
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                            "Database write interrupted");
+                }
             }
-            throw e;
         }
     }
 

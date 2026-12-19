@@ -1,0 +1,148 @@
+batch_id: "B01"
+completed_tasks:
+  - "T001"
+  - "T002"
+  - "T003"
+  - "T004"
+  - "T005"
+  - "T006"
+  - "T007"
+  - "T008"
+  - "T009"
+  - "T010"
+  - "T011"
+  - "T012"
+  - "T013"
+  - "T014"
+  - "T015"
+  - "T016"
+  - "T017"
+  - "T018"
+  - "T019"
+  - "T020"
+  - "T021"
+  - "T022"
+  - "T023"
+  - "T024"
+  - "T025"
+  - "T026"
+  - "T027"
+  - "T028"
+  - "T029"
+  - "T030"
+  - "T031"
+blocked_tasks:
+  - task_id: "T032"
+    reason: "Docker runtime failover was not executed in this implementation batch."
+    required_task_ids: []
+  - task_id: "T033"
+    reason: "Docker runtime restart scenarios require a running Compose topology."
+    required_task_ids: []
+  - task_id: "T034"
+    reason: "Docker runtime split-brain/Sentinel scenarios require a running Compose topology."
+    required_task_ids: []
+  - task_id: "T035"
+    reason: "Database-load and database-outage runtime scenarios require the application and MySQL running."
+    required_task_ids: []
+  - task_id: "T036"
+    reason: "Runtime acceptance measurements require Docker Compose failover execution."
+    required_task_ids: []
+files_changed:
+  T001:
+    - file: "docker-compose.yml"
+      change_type: "modified"
+      description: "Replaced the single Redis service with primary, replicas, Sentinels, private network, and volumes."
+  T005:
+    - file: "docker-compose.yml"
+      change_type: "modified"
+      description: "Added Redis persistence, memory, eviction, and primary-write-safety settings."
+  T012:
+    - file: "src/main/resources/application.properties"
+      change_type: "modified"
+      description: "Configured Spring Data Redis Sentinel discovery and primary read routing."
+  T015:
+    - file: "src/main/java/com/shreyas/url_shortner/url/service/RedisService.java"
+      change_type: "modified"
+      description: "Added explicit hit/miss/unavailable states and bounded Redis retries."
+  T016:
+    - file: "src/main/java/com/shreyas/url_shortner/url/controller/RedirectController.java"
+      change_type: "modified"
+      description: "Added Redis cache-aside and MySQL fallback behavior."
+  T017:
+    - file: "src/main/java/com/shreyas/url_shortner/url/service/UrlResolutionCache.java"
+      change_type: "modified"
+      description: "Added a short-lived successful-value-only local cache."
+  T018:
+    - file: "src/main/java/com/shreyas/url_shortner/url/service/UrlManagementService.java"
+      change_type: "modified"
+      description: "Preserved database-first creation and bounded database writes."
+  T020:
+    - file: "src/main/java/com/shreyas/url_shortner/url/service/RedisFallbackGuard.java"
+      change_type: "created"
+      description: "Added MySQL fallback concurrency and Redis failure-window protection."
+  T022:
+    - file: "src/main/java/com/shreyas/url_shortner/url/service/RedisInvalidationQueue.java"
+      change_type: "created"
+      description: "Added bounded Redis invalidation retry tracking."
+  T026:
+    - file: "docs/redis-sentinel-operations.md"
+      change_type: "created"
+      description: "Documented Redis role, failover, logging, and backup operations."
+  T027:
+    - file: "docs/redis-sentinel-restore.md"
+      change_type: "created"
+      description: "Documented Redis restore and verification."
+  T031:
+    - file: "scripts/redis-sentinel-failover.ps1"
+      change_type: "created"
+      description: "Added the sequential Docker failover test script."
+upstream_artifacts_consumed:
+  T001:
+    - artifact: "docs/implementation-plan.md"
+      used_for: "Redis Sentinel topology and task order"
+    - artifact: "spec/redis-sentinel.md"
+      used_for: "Topology, persistence, security, and acceptance requirements"
+traceability:
+  - requirement: "REQ-001"
+    plan_item: "1.1"
+    task: "T001"
+    files: ["docker-compose.yml"]
+    status: "completed"
+  - requirement: "REQ-009"
+    plan_item: "4.1"
+    task: "T012"
+    files: ["src/main/resources/application.properties"]
+    status: "completed"
+  - requirement: "REQ-012"
+    plan_item: "5.1"
+    task: "T015"
+    files: ["src/main/java/com/shreyas/url_shortner/url/service/RedisService.java"]
+    status: "completed"
+  - requirement: "REQ-015"
+    plan_item: "8.2"
+    task: "T020"
+    files: ["src/main/java/com/shreyas/url_shortner/url/service/RedisFallbackGuard.java"]
+    status: "completed"
+  - requirement: "REQ-021"
+    plan_item: "9.1"
+    task: "T022"
+    files: ["src/main/java/com/shreyas/url_shortner/url/service/RedisInvalidationQueue.java"]
+    status: "completed"
+protocol_violation: false
+errors: []
+warnings:
+  - "Runtime Docker failover scenarios T032-T036 were not executed."
+  - "A full Maven run has a pre-existing application-context test issue in UrlShortnerApplicationTests: test resources do not define a usable datasource/driver."
+test_results:
+  T028:
+    command: "./mvnw -Dtest=SecurityConfigTest,RedirectControllerTest,RedisServiceTest,UrlManagementServiceTest test"
+    passed: 37
+    failed: 0
+    skipped: 0
+    failures: []
+  T032:
+    command: "docker compose --env-file .env.example config --quiet"
+    passed: 1
+    failed: 0
+    skipped: 0
+    failures: []

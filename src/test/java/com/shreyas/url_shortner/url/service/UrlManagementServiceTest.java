@@ -62,6 +62,8 @@ class UrlManagementServiceTest {
 
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private RedisInvalidationQueue redisInvalidationQueue;
 
     private UrlManagementService urlManagementService;
 
@@ -73,7 +75,8 @@ class UrlManagementServiceTest {
                 redisService,
                 urlResolutionCache,
                 urlDtoMapper,
-                userRepository);
+                userRepository,
+                redisInvalidationQueue);
     }
 
     @Test
@@ -223,7 +226,7 @@ class UrlManagementServiceTest {
         urlManagementService.deleteUrl(4L, USER);
 
         verify(urlRepository).softDeleteById(4L);
-        verify(redisService).delete("launch2026");
+        verify(redisInvalidationQueue).queue("launch2026");
         verify(urlResolutionCache).invalidate("launch2026");
         verify(urlRepository, org.mockito.Mockito.never()).deleteById(4L);
     }
@@ -239,7 +242,7 @@ class UrlManagementServiceTest {
 
         verify(urlRepository).save(url);
         assertEquals(null, url.getDeletedAt());
-        verify(redisService).delete("launch2026");
+        verify(redisInvalidationQueue).queue("launch2026");
         verify(urlResolutionCache).invalidate("launch2026");
     }
 
@@ -303,7 +306,7 @@ class UrlManagementServiceTest {
 
         assertEquals(null, legacyUrl.getDeletedAt());
         verify(urlRepository).save(legacyUrl);
-        verify(redisService).delete("legacy1");
+        verify(redisInvalidationQueue).queue("legacy1");
     }
 
     @Test

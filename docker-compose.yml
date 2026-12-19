@@ -2,6 +2,8 @@ services:
   mysql:
     image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     container_name: mysql-url-shortner
+    networks:
+      - url-shortener-internal
 
     restart: always
 
@@ -21,18 +23,259 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
+  redis-primary:
     image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
-    container_name: redis-url-shortner
-    restart: always
-
-    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lfu"]
-
-    ports:
-      - "6379:6379"
-
+    container_name: redis-primary
+    restart: unless-stopped
+    networks:
+      url-shortener-internal:
+        ipv4_address: 172.30.250.10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    command:
+      - sh
+      - -ec
+      - |
+        (
+          while true; do
+            master_info="$$(redis-cli -h sentinel-1 -p 26379 -a "$${REDIS_PASSWORD}" --no-auth-warning SENTINEL get-master-addr-by-name mymaster 2>/dev/null)"
+            master_ip="$$(printf '%s\n' "$${master_info}" | sed -n '1p')"
+            master_port="$$(printf '%s\n' "$${master_info}" | sed -n '2p')"
+            if [ -n "$${master_ip}" ] && [ -n "$${master_port}" ]; then
+              if [ "$${master_ip}" != "172.30.250.10" ]; then
+                local_role="$$(redis-cli -h 127.0.0.1 -p 6379 -a "$${REDIS_PASSWORD}" --no-auth-warning ROLE 2>/dev/null | sed -n '1p')"
+                if [ "$${local_role}" = "master" ]; then
+                  redis-cli -h 127.0.0.1 -p 6379 -a "$${REDIS_PASSWORD}" --no-auth-warning REPLICAOF "$${master_ip}" "$${master_port}" >/dev/null 2>&1
+                fi
+              fi
+            fi
+            sleep 5
+          done
+        ) &
+        exec redis-server \
+          --port 6379 \
+          --requirepass "$${REDIS_PASSWORD}" \
+          --masterauth "$${REDIS_PASSWORD}" \
+          --appendonly yes \
+          --appendfsync everysec \
+          --auto-aof-rewrite-percentage 100 \
+          --auto-aof-rewrite-min-size 64mb \
+          --save "900 1" \
+          --save "300 10" \
+          --save "60 10000" \
+          --maxmemory 256mb \
+          --maxmemory-policy allkeys-lfu \
+          --min-replicas-to-write 1 \
+          --min-replicas-max-lag 10 \
+          --replica-read-only yes
+    volumes:
+      - redis-primary-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis-replica-1:
+    image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    container_name: redis-replica-1
+    restart: unless-stopped
+    networks:
+      url-shortener-internal:
+        ipv4_address: 172.30.250.11
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    depends_on:
+      redis-primary:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        (
+          while true; do
+            master_info="$$(redis-cli -h sentinel-1 -p 26379 -a "$${REDIS_PASSWORD}" --no-auth-warning SENTINEL get-master-addr-by-name mymaster 2>/dev/null)"
+            master_ip="$$(printf '%s\n' "$${master_info}" | sed -n '1p')"
+            master_port="$$(printf '%s\n' "$${master_info}" | sed -n '2p')"
+            local_role="$$(redis-cli -h 127.0.0.1 -p 6379 -a "$${REDIS_PASSWORD}" --no-auth-warning ROLE 2>/dev/null | sed -n '1p')"
+            if [ -n "$${master_ip}" ] && [ -n "$${master_port}" ] && [ "$${master_ip}" != "172.30.250.11" ] && [ "$${local_role}" = "master" ]; then
+              redis-cli -h 127.0.0.1 -p 6379 -a "$${REDIS_PASSWORD}" --no-auth-warning REPLICAOF "$${master_ip}" "$${master_port}" >/dev/null 2>&1
+            elif [ -n "$${master_ip}" ] && [ -n "$${master_port}" ] && [ "$${master_ip}" != "172.30.250.11" ] && [ "$${local_role}" = "slave" ]; then
+              redis-cli -h 127.0.0.1 -p 6379 -a "$${REDIS_PASSWORD}" --no-auth-warning REPLICAOF "$${master_ip}" "$${master_port}" >/dev/null 2>&1
+            fi
+            sleep 5
+          done
+        ) &
+        exec redis-server \
+          --port 6379 \
+          --requirepass "$${REDIS_PASSWORD}" \
+          --masterauth "$${REDIS_PASSWORD}" \
+          --replica-read-only yes \
+          --appendonly yes \
+          --appendfsync everysec \
+          --auto-aof-rewrite-percentage 100 \
+          --auto-aof-rewrite-min-size 64mb \
+          --save "900 1" \
+          --save "300 10" \
+          --save "60 10000" \
+          --maxmemory 256mb \
+          --maxmemory-policy allkeys-lfu
+    volumes:
+      - redis-replica-1-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis-replica-2:
+    image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    container_name: redis-replica-2
+    restart: unless-stopped
+    networks:
+      url-shortener-internal:
+        ipv4_address: 172.30.250.12
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    depends_on:
+      redis-primary:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        (
+          while true; do
+            master_info="$$(redis-cli -h sentinel-1 -p 26379 -a "$${REDIS_PASSWORD}" --no-auth-warning SENTINEL get-master-addr-by-name mymaster 2>/dev/null)"
+            master_ip="$$(printf '%s\n' "$${master_info}" | sed -n '1p')"
+            master_port="$$(printf '%s\n' "$${master_info}" | sed -n '2p')"
+            local_role="$$(redis-cli -h 127.0.0.1 -p 6379 -a "$${REDIS_PASSWORD}" --no-auth-warning ROLE 2>/dev/null | sed -n '1p')"
+            if [ -n "$${master_ip}" ] && [ -n "$${master_port}" ] && [ "$${master_ip}" != "172.30.250.12" ] && [ "$${local_role}" = "master" ]; then
+              redis-cli -h 127.0.0.1 -p 6379 -a "$${REDIS_PASSWORD}" --no-auth-warning REPLICAOF "$${master_ip}" "$${master_port}" >/dev/null 2>&1
+            elif [ -n "$${master_ip}" ] && [ -n "$${master_port}" ] && [ "$${master_ip}" != "172.30.250.12" ] && [ "$${local_role}" = "slave" ]; then
+              redis-cli -h 127.0.0.1 -p 6379 -a "$${REDIS_PASSWORD}" --no-auth-warning REPLICAOF "$${master_ip}" "$${master_port}" >/dev/null 2>&1
+            fi
+            sleep 5
+          done
+        ) &
+        exec redis-server \
+          --port 6379 \
+          --requirepass "$${REDIS_PASSWORD}" \
+          --masterauth "$${REDIS_PASSWORD}" \
+          --replica-read-only yes \
+          --appendonly yes \
+          --appendfsync everysec \
+          --auto-aof-rewrite-percentage 100 \
+          --auto-aof-rewrite-min-size 64mb \
+          --save "900 1" \
+          --save "300 10" \
+          --save "60 10000" \
+          --maxmemory 256mb \
+          --maxmemory-policy allkeys-lfu
+    volumes:
+      - redis-replica-2-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  sentinel-1:
+    image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    container_name: sentinel-1
+    restart: unless-stopped
+    networks:
+      url-shortener-internal:
+        ipv4_address: 172.30.250.20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    depends_on:
+      redis-primary:
+        condition: service_healthy
+      redis-replica-1:
+        condition: service_healthy
+      redis-replica-2:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        cat > /tmp/sentinel.conf <<EOF
+        port 26379
+        sentinel monitor mymaster 172.30.250.10 6379 2
+        sentinel auth-pass mymaster $${REDIS_PASSWORD}
+        sentinel down-after-milliseconds mymaster 5000
+        sentinel failover-timeout mymaster 60000
+        sentinel parallel-syncs mymaster 1
+        requirepass $${REDIS_PASSWORD}
+        EOF
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -h 127.0.0.1 -p 26379 -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  sentinel-2:
+    image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    container_name: sentinel-2
+    restart: unless-stopped
+    networks:
+      url-shortener-internal:
+        ipv4_address: 172.30.250.21
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    depends_on:
+      sentinel-1:
+        condition: service_started
+    command:
+      - sh
+      - -ec
+      - |
+        cat > /tmp/sentinel.conf <<EOF
+        port 26379
+        sentinel monitor mymaster 172.30.250.10 6379 2
+        sentinel auth-pass mymaster $${REDIS_PASSWORD}
+        sentinel down-after-milliseconds mymaster 5000
+        sentinel failover-timeout mymaster 60000
+        sentinel parallel-syncs mymaster 1
+        requirepass $${REDIS_PASSWORD}
+        EOF
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -h 127.0.0.1 -p 26379 -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  sentinel-3:
+    image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    container_name: sentinel-3
+    restart: unless-stopped
+    networks:
+      url-shortener-internal:
+        ipv4_address: 172.30.250.22
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    depends_on:
+      sentinel-1:
+        condition: service_started
+    command:
+      - sh
+      - -ec
+      - |
+        cat > /tmp/sentinel.conf <<EOF
+        port 26379
+        sentinel monitor mymaster 172.30.250.10 6379 2
+        sentinel auth-pass mymaster $${REDIS_PASSWORD}
+        sentinel down-after-milliseconds mymaster 5000
+        sentinel failover-timeout mymaster 60000
+        sentinel parallel-syncs mymaster 1
+        requirepass $${REDIS_PASSWORD}
+        EOF
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -h 127.0.0.1 -p 26379 -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -44,14 +287,16 @@ services:
       dockerfile: Dockerfile
 
     container_name: url-shortner-1
+    networks:
+      - url-shortener-internal
 
     restart: always
 
     depends_on:
       mysql:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+      sentinel-1:
+        condition: service_started
 
     expose:
       - "8081"
@@ -65,6 +310,7 @@ services:
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
@@ -82,14 +328,16 @@ services:
       dockerfile: Dockerfile
 
     container_name: url-shortner-2
+    networks:
+      - url-shortener-internal
 
     restart: always
 
     depends_on:
       mysql:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+      sentinel-1:
+        condition: service_started
 
     expose:
       - "8081"
@@ -103,6 +351,7 @@ services:
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
@@ -120,14 +369,16 @@ services:
       dockerfile: Dockerfile
 
     container_name: url-shortner-3
+    networks:
+      - url-shortener-internal
 
     restart: always
 
     depends_on:
       mysql:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+      sentinel-1:
+        condition: service_started
 
     expose:
       - "8081"
@@ -141,6 +392,7 @@ services:
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
@@ -158,14 +410,16 @@ services:
       dockerfile: Dockerfile
 
     container_name: url-shortner-4
+    networks:
+      - url-shortener-internal
 
     restart: always
 
     depends_on:
       mysql:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+      sentinel-1:
+        condition: service_started
 
     expose:
       - "8081"
@@ -179,6 +433,7 @@ services:
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
@@ -196,14 +451,16 @@ services:
       dockerfile: Dockerfile
   
     container_name: url-shortner-5
+    networks:
+      - url-shortener-internal
 
     restart: always
 
     depends_on:
       mysql:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+      sentinel-1:
+        condition: service_started
 
     expose:
       - "8081"
@@ -217,6 +474,7 @@ services:
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
@@ -234,6 +492,8 @@ services:
     image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
 
     container_name: nginx-load-balancer
+    networks:
+      - url-shortener-internal
 
     restart: unless-stopped
 
@@ -259,6 +519,8 @@ services:
   zookeeper1:
     image: zookeeper:3.9.7@sha256:3b6f2194309c5db3314a1c3a27ac6698b3e1145679983782a9402510b8789086
     container_name: zookeeper-1
+    networks:
+      - url-shortener-internal
 
     restart: always
 
@@ -271,6 +533,8 @@ services:
 
   k6:
     image: grafana/k6:1.8.3@sha256:2cd9cd09e4119340a122aaf06f30cf3009c19db23b87954909fba0d3eda58e08
+    networks:
+      - url-shortener-internal
     profiles:
       - loadtest
     depends_on:
@@ -289,3 +553,12 @@ volumes:
   mysql-data:
   zookeeper1-data:
   zookeeper1-datalog:
+  redis-primary-data:
+  redis-replica-1-data:
+  redis-replica-2-data:
+
+networks:
+  url-shortener-internal:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24

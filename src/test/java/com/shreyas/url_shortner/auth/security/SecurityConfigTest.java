@@ -32,6 +32,7 @@ import com.shreyas.url_shortner.url.exception.GlobalExceptionHandler;
 import com.shreyas.url_shortner.url.exception.UrlNotFoundException;
 import com.shreyas.url_shortner.url.service.UrlManagementService;
 import com.shreyas.url_shortner.url.service.RedisService;
+import com.shreyas.url_shortner.url.service.RedisFallbackGuard;
 import com.shreyas.url_shortner.url.service.UrlResolutionCache;
 
 @WebMvcTest(controllers = {Controller.class, InstanceController.class, RedirectController.class})
@@ -43,6 +44,7 @@ import com.shreyas.url_shortner.url.service.UrlResolutionCache;
         SecurityErrorResponseWriter.class,
         TokenConfiguration.class,
         GlobalExceptionHandler.class,
+        RedisFallbackGuard.class,
         UrlResolutionCache.class
 })
 class SecurityConfigTest {
@@ -143,8 +145,8 @@ class SecurityConfigTest {
 
     @Test
     void publicAlphanumericRedirectUsesThePathPatternRoute() throws Exception {
-        when(redisService.get("short123")).thenReturn("https://example.com/target");
-        when(redisService.isNotFound("https://example.com/target")).thenReturn(false);
+        when(redisService.getResult("short123")).thenReturn(
+                RedisService.RedisReadResult.hit("https://example.com/target"));
 
         mockMvc.perform(get("/short123"))
                 .andExpect(status().isFound())

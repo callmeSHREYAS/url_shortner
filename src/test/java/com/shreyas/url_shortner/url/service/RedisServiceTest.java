@@ -35,7 +35,7 @@ class RedisServiceTest {
     }
 
     @Test
-    void addsJitterToOneHourTtlWhenLinkDoesNotExpire() {
+    void usesFixedOneHourTtlWhenLinkDoesNotExpire() {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
         redisService.saveUrl("code", "https://example.com", null);
@@ -44,8 +44,7 @@ class RedisServiceTest {
         verify(valueOperations).set(org.mockito.ArgumentMatchers.eq("code"),
                 org.mockito.ArgumentMatchers.eq("https://example.com"),
                 ttl.capture());
-        assertTrue(ttl.getValue().compareTo(Duration.ofHours(1)) >= 0);
-        assertTrue(ttl.getValue().compareTo(Duration.ofHours(1).plusSeconds(360)) < 0);
+        assertTrue(ttl.getValue().equals(Duration.ofHours(1)));
     }
 
     @Test
@@ -71,10 +70,12 @@ class RedisServiceTest {
     }
 
     @Test
-    void treatsRedisReadFailureAsCacheMiss() {
+    void distinguishesRedisReadFailureFromCacheMiss() {
         when(redisTemplate.opsForValue()).thenThrow(new DataAccessResourceFailureException("Redis unavailable"));
 
         assertNull(redisService.get("code"));
+        assertTrue(redisService.getResult("code").status()
+                == RedisService.RedisReadStatus.UNAVAILABLE);
     }
 
     @Test
