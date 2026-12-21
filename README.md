@@ -379,6 +379,36 @@ This reduces repeated database queries.
 
 ---
 
+## Redis Sentinel
+
+Docker Compose runs one Redis primary, two replicas, and three Sentinel processes on the internal Docker network. The Sentinels monitor `mymaster` with a quorum of two. Spring Boot uses Lettuce to discover the elected primary rather than connecting to a fixed Redis container.
+
+Redis caches short-link lookups; MySQL remains the source of truth for URL mappings. This setup tests Redis failover on one Docker host. It is not Redis Cluster and does not protect against losing the Docker host or MySQL.
+
+### Verify failover locally
+
+Use only a disposable local stack: this test intentionally stops a Redis container.
+
+1. Start the stack with `docker compose up -d --build`. Open `http://localhost:8081`, sign in with a test account, and create a short link. Confirm it redirects to the intended URL.
+2. Ask all three Sentinels which node is primary and record the address. In PowerShell:
+
+   ```powershell
+   foreach ($sentinel in 'sentinel-1', 'sentinel-2', 'sentinel-3') {
+       docker compose exec -T $sentinel sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --raw -p 26379 SENTINEL get-master-addr-by-name mymaster'
+   }
+   ```
+
+3. Stop the Compose service for that address: `172.30.250.10` is `redis-primary`, `.11` is `redis-replica-1`, and `.12` is `redis-replica-2`. For example, if the current primary is `.10`, run `docker compose stop redis-primary`.
+4. Poll the Sentinels again. Failover is confirmed only when they agree on a **different** address and `ROLE` on that Redis node returns `master`. For example, if `.11` was elected:
+
+   ```powershell
+   docker compose exec -T redis-replica-1 sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --raw ROLE'
+   ```
+
+5. Through Nginx, confirm that the same signed-in session still works and the existing short link still redirects to the original URL. Restart the service you stopped with `docker compose start` followed by its service name, then check that it rejoins as a replica (`ROLE` reports `slave` with a `connected` replication link). Restart the stopped service even if a check fails.
+
+For node roles, logs, and recovery procedures, see [Redis Sentinel operations](docs/redis-sentinel-operations.md).
+
 # 🚫 Negative Caching
 
 The system also supports caching failed lookups.
@@ -676,11 +706,7 @@ Check all containers:
 docker ps
 ```
 
-Enter the Redis container:
-
-```bash
-docker exec -it redis-url-shortner redis-cli
-```
+Inspect the Redis topology and current primary: see [Redis Sentinel](#redis-sentinel).
 
 Enter ZooKeeper:
 
@@ -886,7 +912,8 @@ The current project demonstrates several distributed-system concepts, but there 
 
 ## Infrastructure
 
-* [ ] Redis Sentinel / Redis Cluster
+* [x] Redis Sentinel in local Docker Compose
+* [ ] Redis Cluster (sharding)
 * [ ] Highly available MySQL
 * [ ] Database connection-pool tuning
 * [ ] Database indexing review
