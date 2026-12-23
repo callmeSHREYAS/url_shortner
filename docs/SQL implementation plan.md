@@ -1,6 +1,6 @@
 # MySQL high availability implementation plan
 
-**Status — Implementation approved.** [Phase 1 passed on a fresh isolated baseline](sql-baseline.md). [Phase 2 passed the database-only checks](sql-cluster.md). [Phase 3 passed the Router-level checks](sql-routers.md). Phase 4 and application-level verification remain pending. No existing database will be imported. Production cutover remains separate.
+**Status — Implementation approved.** [Phase 1 passed on a fresh isolated baseline](sql-baseline.md). [Phase 2 passed the database-only checks](sql-cluster.md). [Phase 3 passed the Router-level checks](sql-routers.md). [Phase 4 passed the fresh and upgrade checks](sql-schema.md). Phase 5 and application-level failover verification remain pending. No existing database will be imported. Production cutover remains separate.
 
 [Approved database replication specification](../spec/database_replication.md) governs architecture, failure handling and acceptance. Follow its sections 1–2 for behavior, section 3 for sequencing and sections 4–5 for pass criteria. If this plan and the specification differ, follow the specification. This plan describes proposed implementation choices and evidence to collect.
 
@@ -73,10 +73,10 @@ Java class names below are relative to [the application package](../src/main/jav
 
 **Scope** · OP-01, HA-11, SQL-01, OPS-01
 
-- [ ] Create a single Flyway job using a migration-only account via a working 6446 route. Separate cluster administration, Router bootstrap, migration, runtime and SELECT-only reporting privileges. Keep secrets out of Git and require verified TLS outside the isolated lab.
-- [ ] Exercise two paths. On an empty database run the migration chain once. On an existing deployment import application schema, data and history first, validate checksums and apply only pending changes. Exclude system schemas and source GTID state. Never silently baseline an unknown schema.
-- [ ] Preserve V1–V7. Add forward migrations for verified drift, per-user idempotency records and the outbox. Include primary keys, user/key uniqueness, expiry lookup and claim eligibility indexes. Design result retention so purging a URL cannot remove its replay record prematurely.
-- [ ] Disable application Flyway and replace Hibernate updates with validation at persistence initialization. Verify both schema paths using the same mappings that the app will load. A failed migration or validation prevents commissioning.
+- [x] Create a single Flyway job using a migration-only account via a working 6446 route. Separate cluster administration, Router bootstrap, migration, runtime and SELECT-only reporting privileges. Keep secrets out of Git and require verified TLS outside the isolated lab.
+- [x] Exercise two paths. On an empty database run the migration chain once. On an existing deployment import application schema, data and history first, validate checksums and apply only pending changes. Exclude system schemas and source GTID state. Never silently baseline an unknown schema.
+- [x] Preserve V1–V7. Add forward migrations for verified drift, per-user idempotency records and the outbox. Include primary keys, user/key uniqueness, expiry lookup and claim eligibility indexes. Design result retention so purging a URL cannot remove its replay record prematurely.
+- [x] Disable application Flyway and replace Hibernate updates with validation at persistence initialization. Verify both schema paths using the same mappings that the app will load. A failed migration or validation prevents commissioning.
 
 **Exit** · Compare both schemas, migration histories, row samples and collations. A rerun applies nothing twice. Restore the disposable target from the phase 1 snapshot if migration fails. Never edit historical checksums to bypass failure.
 

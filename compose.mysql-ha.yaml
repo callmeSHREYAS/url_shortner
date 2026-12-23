@@ -68,6 +68,32 @@ services:
     profiles: []
     restart: unless-stopped
     command: ["watch"]
+  # OPS-01 — Provision credentials once, outside the migration container.
+  # Applications never receive the schema owner's password.
+  schema-admin:
+    <<: *admin
+    user: "0:0"
+    entrypoint: ["mysqlsh", "--no-defaults", "--no-wizard", "--py", "--file", "/ops/schema_admin.py"]
+    command: ["verify"]
+    volumes:
+      - ./ops/mysql:/ops:ro
+      - topology:/state
+      - migration-secret:/migration
+      - runtime-secret:/runtime
+  # OP-01 — Use the project's Flyway, Connector/J and Hibernate versions
+  # together in a one-shot job. No automatic retry after partially applied DDL.
+  flyway:
+    profiles: [admin]
+    build: .
+    networks: [database]
+    restart: "no"
+    entrypoint: ["java", "-Dloader.main=com.shreyas.url_shortner.migration.SchemaJob", "-cp", "app.jar", "org.springframework.boot.loader.launch.PropertiesLauncher"]
+    command: ["migrate"]
+    environment:
+      MIGRATION_USER: ha_migrate
+      MIGRATION_JDBC_URL: "jdbc:mysql://router1:6446,router2:6446,router3:6446,router4:6446,router5:6446/url_db?failOverReadOnly=false&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+    volumes:
+      - migration-secret:/migration:ro
   router-admin:
     <<: *admin
     user: "0:0"
@@ -103,6 +129,8 @@ services:
     hostname: router5
     volumes: [router5-data:/router, ./ops/mysql:/ops:ro]
 volumes:
+  migration-secret:
+  runtime-secret:
   reporting-secret:
   router1-data:
   router2-data:

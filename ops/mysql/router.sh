@@ -6,7 +6,7 @@ name=$HOSTNAME
 base=/router/instance
 conf=$base/mysqlrouter.conf
 
-# SQL-02 — Use a fresh authenticated connection for each role check.
+# SQL-02 — Use a fresh authenticated connection for each  role check.
 # The reporting listener can fail independently when no secondary is ready.
 case "${1:-start}" in
   primary|reporting)
