@@ -1,6 +1,6 @@
 # MySQL high availability implementation plan
 
-**Status — Implementation approved.** [Phase 1 passed on a fresh isolated baseline](sql-baseline.md). [Phase 2 passed the database-only checks](sql-cluster.md). Phase 3 and application-level verification remain pending. No existing database will be imported. Production cutover remains separate.
+**Status — Implementation approved.** [Phase 1 passed on a fresh isolated baseline](sql-baseline.md). [Phase 2 passed the database-only checks](sql-cluster.md). [Phase 3 passed the Router-level checks](sql-routers.md). Phase 4 and application-level verification remain pending. No existing database will be imported. Production cutover remains separate.
 
 [Approved database replication specification](../spec/database_replication.md) governs architecture, failure handling and acceptance. Follow its sections 1–2 for behavior, section 3 for sequencing and sections 4–5 for pass criteria. If this plan and the specification differ, follow the specification. This plan describes proposed implementation choices and evidence to collect.
 
@@ -63,9 +63,9 @@ Java class names below are relative to [the application package](../src/main/jav
 
 **Scope** · RT-01, RT-02, SQL-01, SQL-02, HA-02, HA-09
 
-- [ ] Bootstrap router1–router5 with distinct names, accounts, keyrings, configuration and persistent state. Discover all three members. Reuse existing registrations across restarts. Keep Router listeners internal.
-- [ ] Inspect generated configuration for primary-only 6446 and strict round-robin secondary-only 6447. Use independent SQL probes for each route. Reporting loss must not disable the write route.
-- [ ] Use fresh connections to verify backend hostname and read-only flags on every listener. Prove the reporting account cannot write. Restart each Router with the original primary absent and check registration counts.
+- [x] Bootstrap router1–router5 with distinct names, accounts, keyrings, configuration and persistent state. Discover all three members. Reuse existing registrations across restarts. Keep Router listeners internal.
+- [x] Inspect generated configuration for primary-only 6446 and strict round-robin secondary-only 6447. Use independent SQL probes for each route. Reporting loss must not disable the write route.
+- [x] Use fresh connections to verify backend hostname and read-only flags on every listener. Prove the reporting account cannot write. Restart each Router with the original primary absent and check registration counts.
 
 **Exit** · Retain a ten-endpoint routing matrix and Router logs. Resolve wrong-role routing or duplicate registrations before connecting apps. Roll back Router configuration independently of member volumes.
 
