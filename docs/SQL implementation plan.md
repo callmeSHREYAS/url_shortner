@@ -1,6 +1,6 @@
 # MySQL high availability implementation plan
 
-**Status — Implementation approved.** [Phase 1 passed on a fresh isolated baseline](sql-baseline.md). No existing database will be imported. Production cutover remains separate.
+**Status — Implementation approved.** [Phase 1 passed on a fresh isolated baseline](sql-baseline.md). [Phase 2 passed the database-only checks](sql-cluster.md). Phase 3 and application-level verification remain pending. No existing database will be imported. Production cutover remains separate.
 
 [Approved database replication specification](../spec/database_replication.md) governs architecture, failure handling and acceptance. Follow its sections 1–2 for behavior, section 3 for sequencing and sections 4–5 for pass criteria. If this plan and the specification differ, follow the specification. This plan describes proposed implementation choices and evidence to collect.
 
@@ -52,10 +52,10 @@ Java class names below are relative to [the application package](../src/main/jav
 
 **Scope** · DB-01, DB-02, HA-01, HA-05–HA-08, OPS-01
 
-- [ ] Add pinned compatible MySQL 8.4 images for db1–db3 and on-demand MySQL Shell. Give each member its own hostname, server ID and persistent volume. Configure GTIDs, consistent GTID operations, row-based binary logging, replica update logging and single-primary Group Replication. Validate advertised addresses inside the Compose network.
-- [ ] Separate fresh initialization, ordinary restart, member rejoin and complete-outage recovery. Serialize topology changes. Check instance configuration and existing metadata before creating `linksCluster` once on fresh db1. Add verified empty db2 and db3. Never initialize over an existing database.
-- [ ] Require a communicating majority for writes. Exercise election and catch-up before serving authoritative reads. Automatically rejoin only with compatible GTIDs and available logs. Exclude a returning member until ONLINE and retain the elected primary. Stop for manual review on divergence or missing logs. Require explicit approval before any destructive clone.
-- [ ] For complete outage, verify all three identities are reachable and no active group exists. Select a seed only when its executed GTID set contains both others. Resolve equivalent complete histories deterministically. Otherwise stop and collect diagnostics. Never force quorum or discard transactions automatically.
+- [x] Add pinned compatible MySQL 8.4 images for db1–db3 and on-demand MySQL Shell. Give each member its own hostname, server ID and persistent volume. Configure GTIDs, consistent GTID operations, row-based binary logging, replica update logging and single-primary Group Replication. Validate advertised addresses inside the Compose network.
+- [x] Separate fresh initialization, ordinary restart, member rejoin and complete-outage recovery. Serialize topology changes. Check instance configuration and existing metadata before creating `linksCluster` once on fresh db1. Add verified empty db2 and db3. Never initialize over an existing database.
+- [x] Require a communicating majority for writes. Exercise election and catch-up before serving authoritative reads. Automatically rejoin only with compatible GTIDs and available logs. Exclude a returning member until ONLINE and retain the elected primary. Stop for manual review on divergence or missing logs. Require explicit approval before any destructive clone.
+- [x] For complete outage, verify all three identities are reachable and no active group exists. Select a seed only when its executed GTID set contains both others. Resolve equivalent complete histories deterministically. Otherwise stop and collect diagnostics. Never force quorum or discard transactions automatically.
 
 **Exit** · Record membership, GTIDs and successful repeat initialization. Demonstrate a writable majority, no isolated commits, safe rejoin, no failback and refusal of unsafe recovery on disposable volumes. If uncertain, isolate the lab cluster and retain all volumes for inspection.
 

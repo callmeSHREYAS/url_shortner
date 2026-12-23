@@ -99,13 +99,38 @@ def test_selection(sessions):
     print('PASS equivalent, latest, divergent and purged GTID histories')
 
 
-def recover(sessions, members, record):
-    # HA-06 — A complete outage needs unanimous identity checks and a seed
-    # containing every transaction. The longest GTID string need not be safest.
+def verify_identity(sessions, members, record):
+    # HA-06 — A reused DNS name does not establish that a volume still
+    # belongs to this cluster. Check both the server and replication group.
     for host, s in sessions.items():
         require(record['ids'][host] == members[host]['uuid'], 'Changed server identity: ' + host)
         require(record['group'] == scalar(s, 'SELECT @@group_replication_group_name'),
                 'Unexpected cluster identity: ' + host)
+
+
+def verify_topology(sessions, members):
+    # DB-01/02 — Check effective settings and every member's view. During a
+    # partition, each node can report itself ONLINE while peers are unreachable.
+    writers = [h for h, m in members.items() if m['role'] == 'PRIMARY']
+    require(len(writers) == 1, 'Expected one primary')
+    for number, host in enumerate(HOSTS, 1):
+        session = sessions[host]
+        require(scalar(session, """SELECT @@server_id=? AND @@report_host=?
+            AND @@global.gtid_mode='ON' AND @@global.enforce_gtid_consistency='ON'
+            AND @@global.binlog_format='ROW' AND @@global.log_bin AND @@global.log_replica_updates
+            AND @@global.group_replication_single_primary_mode
+            AND @@global.read_only=? AND @@global.super_read_only=?""",
+            number, host, int(host != writers[0]), int(host != writers[0])),
+            'Unexpected replication settings or write access: ' + host)
+        rows = session.run_sql("""SELECT member_host, member_id, member_role
+            FROM performance_schema.replication_group_members WHERE member_state='ONLINE'""").fetch_all()
+        expected = {(h, m['uuid'], 'PRIMARY' if h == writers[0] else 'SECONDARY')
+                    for h, m in members.items()}
+        require({tuple(row) for row in rows} == expected, 'Membership disagreement on ' + host)
+    print('PASS settings, identities and three matching ONLINE views. Primary:', writers[0])
+
+
+def recover(sessions, members):
     active = [h for h, m in members.items() if m['state'] == 'ONLINE']
     if not active:
         require(all(m['state'] == 'OFFLINE' for m in members.values()),
@@ -156,12 +181,13 @@ def run(action):
             initialize(sessions, members)
         else:
             record = json.loads(RECORD.read_text())
+            verify_identity(sessions, members, record)
             if action == 'init':
-                require(all(record['ids'][h] == m['uuid'] for h, m in members.items()),
-                        'Member identities changed')
                 print('Existing topology retained. Use recover for outage recovery.')
+            elif action == 'verify':
+                verify_topology(sessions, members)
             else:
-                recover(sessions, members, record)
+                recover(sessions, members)
     finally:
         for session in sessions.values():
             session.close()
@@ -170,13 +196,13 @@ def run(action):
 
 
 action = sys.argv[1] if len(sys.argv) > 1 else 'status'
-require(action in ('init', 'status', 'recover', 'watch', 'test-selection'), 'Unknown cluster operation')
+require(action in ('init', 'status', 'verify', 'recover', 'watch', 'test-selection'), 'Unknown cluster operation')
 while True:
     try:
         # All administrative containers share this volume. Group Replication
         # itself remains responsible for elections if the watcher is unavailable.
         with open('/state/operation.lock', 'a') as lock:
-            if action not in ('status', 'test-selection'):
+            if action not in ('status', 'verify', 'test-selection'):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             run(action)
     except Exception as exc:

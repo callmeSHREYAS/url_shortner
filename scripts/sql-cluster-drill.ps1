@@ -9,14 +9,28 @@ function Invoke-ClusterCommand {
     if ($LASTEXITCODE -ne 0) { throw "Docker command failed: $($args[0])" }
 }
 function Read-ClusterSql($node,$query) {
-    $query | docker @compose exec -T $node sh -ec 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -BN'
+    $query | docker @compose exec -T $node sh -ec 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD timeout 15 mysql -uroot -BN'
     if ($LASTEXITCODE -ne 0) { throw "SQL failed on $node" }
 }
 function Wait-ClusterWriter($observer,$count,$seconds) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        $writer = Read-ClusterSql $observer "SELECT MEMBER_HOST FROM performance_schema.replication_group_members WHERE MEMBER_ROLE='PRIMARY' AND MEMBER_STATE='ONLINE' AND (SELECT COUNT(*) FROM performance_schema.replication_group_members WHERE MEMBER_STATE='ONLINE')=$count"
-        if ($writer -in $nodes) { return $writer }
+        # HA-08 — A just-reconnected member may still see itself as primary.
+        # Confirm the same writer on every member expected in this view before
+        # judging failback or reading the outcome of an uncertain transaction.
+        $observers = if ($count -eq 3) { $nodes } else { $others }
+        $query = "SELECT MEMBER_HOST FROM performance_schema.replication_group_members WHERE MEMBER_ROLE='PRIMARY' AND MEMBER_STATE='ONLINE' AND (SELECT COUNT(*) FROM performance_schema.replication_group_members WHERE MEMBER_STATE='ONLINE')=$count"
+        $writer = Read-ClusterSql $observer $query
+        if ($writer -in $observers) {
+            $agreed = $true
+            foreach ($peer in $observers) {
+                if ($peer -ne $observer -and (Read-ClusterSql $peer $query) -ne $writer) {
+                    $agreed = $false
+                    break
+                }
+            }
+            if ($agreed) { return $writer }
+        }
         Start-Sleep -Seconds 1
     } while ($timer.Elapsed.TotalSeconds -lt $seconds)
     throw "Timed out waiting for $count ONLINE members"
@@ -33,6 +47,7 @@ foreach ($node in $nodes) {
 }
 "Before $Drill writer=$writer marker=$marker"
 $expected = $null
+$uncertain = @()
 if ($Drill -eq 'Restart') {
     # HA-06 — An unreachable third member must inhibit automatic full recovery.
     try {
@@ -69,12 +84,20 @@ if ($Drill -eq 'Restart') {
         }
         foreach ($node in $isolated) {
             # Limit the local client wait if a minority stalls during COMMIT.
-            $answer = "INSERT INTO ha_drill.probes VALUES ('$node$marker')" | docker @compose exec -T $node sh -ec 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD timeout 4 mysql -uroot -BN 2>&1'
+            $answer = "INSERT INTO ha_drill.probes VALUES ('$node$marker')" | docker @compose exec -T $node sh -ec 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD timeout 3 mysql -uroot -BN 2>&1'
             if ($LASTEXITCODE -eq 0) { throw "Minority write succeeded on $node" }
             if ($LASTEXITCODE -ne 124 -and "$answer" -notmatch 'ERROR (1290|3100|3101) ') {
                 throw "Unexpected probe failure on ${node}: $answer"
             }
+            if ($LASTEXITCODE -eq 124) { $uncertain += "$node$marker" }
             "No acknowledgement from $node (exit $LASTEXITCODE). Checking durable rows after recovery."
+        }
+        foreach ($node in $isolated) {
+            # DB-02 — A fresh local read sees committed rows without waiting
+            # for quorum. Require the pre-fault marker as a positive control.
+            $visible = Read-ClusterSql $node "SET SESSION group_replication_consistency='EVENTUAL'; SELECT GROUP_CONCAT(id ORDER BY id) FROM ha_drill.probes WHERE id LIKE '%$marker'"
+            if ($visible -ne $marker) { throw "Unexpected committed rows during isolation on $node" }
+            "Isolated $node saw only the pre-fault marker."
         }
     } finally {
         foreach ($node in $isolated) {
@@ -100,10 +123,22 @@ if ($Drill -eq 'NoQuorum') {
 }
 $after = Wait-ClusterWriter db1 3 240
 if ($expected -and $expected -ne $after) { throw 'Unexpected primary change during rejoin' }
+$wanted = @($marker)
+if ($expected) { $wanted += "majority$marker" }
+# APP-01 — A timeout leaves the outcome unknown. Resolve the durable IDs on
+# the primary after quorum returns. Never allow a rejected write to appear.
+foreach ($id in $uncertain) {
+    $count = Read-ClusterSql $after "SET SESSION group_replication_consistency='BEFORE'; SELECT COUNT(*) FROM ha_drill.probes WHERE id='$id'"
+    if ($count -eq '1') {
+        $wanted += $id
+        "Delayed completion for $id. Do not replay."
+    } elseif ($count -eq '0') {
+        "No committed row for $id at reconciliation."
+    } else { throw "Invalid reconciliation result for $id" }
+}
 foreach ($node in $nodes) {
     $result = Read-ClusterSql $node "SET SESSION group_replication_consistency='BEFORE'; SELECT GROUP_CONCAT(id ORDER BY id) FROM ha_drill.probes WHERE id LIKE '%$marker'"
-    $wanted = if ($expected) { "majority$marker,$marker" } else { $marker }
-    if (($result -split ',' | Sort-Object) -join ',' -ne (($wanted -split ',' | Sort-Object) -join ',')) { throw "Unexpected rows on $node" }
+    if ((($result -split ',' | Sort-Object) -join ',') -ne (($wanted | Sort-Object) -join ',')) { throw "Unexpected rows on $node" }
     $readOnly = Read-ClusterSql $node 'SELECT @@super_read_only'
     if ([int]$readOnly -ne [int]($node -ne $after)) { throw "Unexpected access on $node" }
 }
