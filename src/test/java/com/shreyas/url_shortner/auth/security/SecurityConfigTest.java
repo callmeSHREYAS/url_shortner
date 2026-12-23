@@ -23,6 +23,7 @@ import com.shreyas.url_shortner.auth.token.ExpiredAccessTokenException;
 import com.shreyas.url_shortner.auth.token.JwtService;
 import com.shreyas.url_shortner.auth.token.TokenConfiguration;
 import com.shreyas.url_shortner.auth.user.Role;
+import com.shreyas.url_shortner.ha.SqlReadinessService;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.controller.Controller;
 import com.shreyas.url_shortner.url.controller.InstanceController;
@@ -62,6 +63,9 @@ class SecurityConfigTest {
 
     @MockitoBean
     private UrlManagementService urlManagementService;
+
+    @MockitoBean
+    private SqlReadinessService sqlReadinessService;
 
     @Test
     void protectedUrlApiRejectsRequestsWithoutAccessTokenAsJson401() throws Exception {

@@ -276,6 +276,7 @@ services:
     volumes:
       - runtime-secret:/runtime:ro
       - reporting-secret:/reporting:ro
+      - commissioning:/commissioning:ro
 
     expose:
       - "8081"
@@ -283,8 +284,9 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-1
-      SPRING_DATASOURCE_URL: "jdbc:mysql://router1:6446,router2:6446,router3:6446,router4:6446,router5:6446/url_db?failOverReadOnly=false&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
-      REPORTING_DATABASE_URL: "jdbc:mysql://router1:6447,router2:6447,router3:6447,router4:6447,router5:6447/url_db?readOnlyProp=true&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://router1:6446,router2:6446,router3:6446,router4:6446,router5:6446/url_db?failOverReadOnly=false&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      REPORTING_DATABASE_URL: "jdbc:mysql://router1:6447,router2:6447,router3:6447,router4:6447,router5:6447/url_db?readOnlyProp=true&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-urlsqlha-lab}
       SPRING_DATASOURCE_USERNAME: ha_app
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
@@ -320,6 +322,7 @@ services:
     volumes:
       - runtime-secret:/runtime:ro
       - reporting-secret:/reporting:ro
+      - commissioning:/commissioning:ro
 
     expose:
       - "8081"
@@ -327,8 +330,9 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-2
-      SPRING_DATASOURCE_URL: "jdbc:mysql://router2:6446,router3:6446,router4:6446,router5:6446,router1:6446/url_db?failOverReadOnly=false&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
-      REPORTING_DATABASE_URL: "jdbc:mysql://router2:6447,router3:6447,router4:6447,router5:6447,router1:6447/url_db?readOnlyProp=true&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://router2:6446,router3:6446,router4:6446,router5:6446,router1:6446/url_db?failOverReadOnly=false&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      REPORTING_DATABASE_URL: "jdbc:mysql://router2:6447,router3:6447,router4:6447,router5:6447,router1:6447/url_db?readOnlyProp=true&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-urlsqlha-lab}
       SPRING_DATASOURCE_USERNAME: ha_app
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
@@ -364,6 +368,7 @@ services:
     volumes:
       - runtime-secret:/runtime:ro
       - reporting-secret:/reporting:ro
+      - commissioning:/commissioning:ro
 
     expose:
       - "8081"
@@ -371,8 +376,9 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-3
-      SPRING_DATASOURCE_URL: "jdbc:mysql://router3:6446,router4:6446,router5:6446,router1:6446,router2:6446/url_db?failOverReadOnly=false&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
-      REPORTING_DATABASE_URL: "jdbc:mysql://router3:6447,router4:6447,router5:6447,router1:6447,router2:6447/url_db?readOnlyProp=true&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://router3:6446,router4:6446,router5:6446,router1:6446,router2:6446/url_db?failOverReadOnly=false&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      REPORTING_DATABASE_URL: "jdbc:mysql://router3:6447,router4:6447,router5:6447,router1:6447,router2:6447/url_db?readOnlyProp=true&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-urlsqlha-lab}
       SPRING_DATASOURCE_USERNAME: ha_app
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
@@ -408,6 +414,7 @@ services:
     volumes:
       - runtime-secret:/runtime:ro
       - reporting-secret:/reporting:ro
+      - commissioning:/commissioning:ro
 
     expose:
       - "8081"
@@ -415,8 +422,9 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-4
-      SPRING_DATASOURCE_URL: "jdbc:mysql://router4:6446,router5:6446,router1:6446,router2:6446,router3:6446/url_db?failOverReadOnly=false&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
-      REPORTING_DATABASE_URL: "jdbc:mysql://router4:6447,router5:6447,router1:6447,router2:6447,router3:6447/url_db?readOnlyProp=true&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://router4:6446,router5:6446,router1:6446,router2:6446,router3:6446/url_db?failOverReadOnly=false&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      REPORTING_DATABASE_URL: "jdbc:mysql://router4:6447,router5:6447,router1:6447,router2:6447,router3:6447/url_db?readOnlyProp=true&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-urlsqlha-lab}
       SPRING_DATASOURCE_USERNAME: ha_app
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
@@ -452,6 +460,7 @@ services:
     volumes:
       - runtime-secret:/runtime:ro
       - reporting-secret:/reporting:ro
+      - commissioning:/commissioning:ro
 
     expose:
       - "8081"
@@ -459,8 +468,9 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-5
-      SPRING_DATASOURCE_URL: "jdbc:mysql://router5:6446,router1:6446,router2:6446,router3:6446,router4:6446/url_db?failOverReadOnly=false&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
-      REPORTING_DATABASE_URL: "jdbc:mysql://router5:6447,router1:6447,router2:6447,router3:6447,router4:6447/url_db?readOnlyProp=true&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://router5:6446,router1:6446,router2:6446,router3:6446,router4:6446/url_db?failOverReadOnly=false&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      REPORTING_DATABASE_URL: "jdbc:mysql://router5:6447,router1:6447,router2:6447,router3:6447,router4:6447/url_db?readOnlyProp=true&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-urlsqlha-lab}
       SPRING_DATASOURCE_USERNAME: ha_app
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
@@ -547,6 +557,8 @@ volumes:
   redis-primary-data:
   redis-replica-1-data:
   redis-replica-2-data:
+  commissioning:
+    name: urlsqlha-commissioning
 
 networks:
   url-shortener-internal:

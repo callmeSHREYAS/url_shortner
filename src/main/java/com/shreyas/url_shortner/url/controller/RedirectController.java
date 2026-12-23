@@ -1,10 +1,6 @@
 package com.shreyas.url_shortner.url.controller;
 
 import java.time.Instant;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -15,8 +11,9 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.view.RedirectView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.transaction.annotation.Transactional;
 
+import com.shreyas.url_shortner.ha.RequestDeadline;
+import com.shreyas.url_shortner.ha.SqlReadinessService;
 import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.service.RedisFallbackGuard;
@@ -31,16 +28,19 @@ public class RedirectController {
     private final RedisService redisService;
     private final UrlResolutionCache urlResolutionCache;
     private final RedisFallbackGuard redisFallbackGuard;
+    private final SqlReadinessService sqlReadinessService;
 
     public RedirectController(
             UrlRepository urlRepository,
             RedisService redisService,
             UrlResolutionCache urlResolutionCache,
-            RedisFallbackGuard redisFallbackGuard) {
+            RedisFallbackGuard redisFallbackGuard,
+            SqlReadinessService sqlReadinessService) {
         this.urlRepository = urlRepository;
         this.redisService = redisService;
         this.urlResolutionCache = urlResolutionCache;
         this.redisFallbackGuard = redisFallbackGuard;
+        this.sqlReadinessService = sqlReadinessService;
     }
 
     // GET: Redirect short code to original target URL
@@ -69,6 +69,10 @@ public class RedirectController {
 
         // Redis miss or unavailable both require a database check for authoritative redirect data.
         Url url = loadFromDatabase(shortCode);
+        if (RequestDeadline.isExpired()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Request deadline exceeded during database lookup");
+        }
         if (url == null) {
             if (redisResult.status() == RedisService.RedisReadStatus.MISS) {
                 redisService.cacheNotFound(shortCode);
@@ -83,56 +87,25 @@ public class RedirectController {
         return new RedirectView(url.getUrl());
     }
 
-    /**
-     * Uses one permit from a fixed database-fallback pool and two bounded attempts.
-     * This prevents a Redis outage from creating an uncontrolled MySQL request spike.
-     */
+    /** Keeps fallback work synchronous so its permit is held until the bounded query finishes. */
     private Url loadFromDatabase(String shortCode) {
+        sqlReadinessService.requireReadyForRequest();
         if (!redisFallbackGuard.tryAcquireDatabasePermit()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Database fallback capacity is temporarily unavailable");
         }
 
         try {
-            for (int attempt = 1; attempt <= 2; attempt++) {
-                try {
-                    CompletableFuture<Url> lookup = CompletableFuture.supplyAsync(() ->
-                            urlRepository.findByShortCodeAndDeletedAtIsNull(shortCode).orElse(null));
-                    Url url = lookup.get(2, TimeUnit.SECONDS);
-                    Instant now = Instant.now();
-                    if (url == null || (url.getExpiresAt() != null && !url.getExpiresAt().isAfter(now))) {
-                        return null;
-                    }
-                    return url;
-                } catch (TimeoutException exception) {
-                    logger.warn("Database fallback lookup timed out for short code {} (attempt {})",
-                            shortCode, attempt);
-                } catch (ExecutionException exception) {
-                    if (exception.getCause() instanceof DataAccessException dataAccessException) {
-                        logger.warn("Database fallback lookup failed for short code {} (attempt {})",
-                                shortCode, attempt, dataAccessException);
-                    } else {
-                        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                                "Database lookup failed");
-                    }
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                            "Database lookup interrupted");
-                }
-
-                if (attempt == 1) {
-                    try {
-                        Thread.sleep(1_000);
-                    } catch (InterruptedException interruptedException) {
-                        Thread.currentThread().interrupt();
-                        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                                "Database lookup interrupted");
-                    }
-                }
+            Url url = urlRepository.findByShortCodeAndDeletedAtIsNull(shortCode).orElse(null);
+            Instant now = Instant.now();
+            if (url == null || (url.getExpiresAt() != null && !url.getExpiresAt().isAfter(now))) {
+                return null;
             }
+            return url;
+        } catch (DataAccessException exception) {
+            logger.warn("Database fallback lookup failed for short code {}", shortCode, exception);
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Database lookup unavailable");
+                    "Database lookup unavailable", exception);
         } finally {
             redisFallbackGuard.releaseDatabasePermit();
         }

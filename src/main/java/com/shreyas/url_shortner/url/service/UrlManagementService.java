@@ -19,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.shreyas.url_shortner.auth.security.AuthenticatedUser;
+import com.shreyas.url_shortner.ha.SqlReadinessService;
+import com.shreyas.url_shortner.ha.RequestDeadline;
 import com.shreyas.url_shortner.auth.user.Role;
 import com.shreyas.url_shortner.auth.user.User;
 import com.shreyas.url_shortner.auth.user.UserRepository;
@@ -46,6 +48,7 @@ public class UrlManagementService {
     private final UrlDtoMapper urlDtoMapper;
     private final UserRepository userRepository;
     private final RedisInvalidationQueue redisInvalidationQueue;
+    private final SqlReadinessService sqlReadinessService;
 
     public UrlManagementService(
             UrlRepository urlRepository,
@@ -54,7 +57,8 @@ public class UrlManagementService {
             UrlResolutionCache urlResolutionCache,
             UrlDtoMapper urlDtoMapper,
             UserRepository userRepository,
-            RedisInvalidationQueue redisInvalidationQueue) {
+            RedisInvalidationQueue redisInvalidationQueue,
+            SqlReadinessService sqlReadinessService) {
         this.urlRepository = urlRepository;
         this.urlService = urlService;
         this.redisService = redisService;
@@ -62,9 +66,11 @@ public class UrlManagementService {
         this.urlDtoMapper = urlDtoMapper;
         this.userRepository = userRepository;
         this.redisInvalidationQueue = redisInvalidationQueue;
+        this.sqlReadinessService = sqlReadinessService;
     }
 
     public CreateUrlResponse createUrl(CreateUrlRequest request, AuthenticatedUser authenticatedUser) {
+        sqlReadinessService.requireReadyForRequest();
         Long ownerId = requireUserId(authenticatedUser);
         User owner = userRepository.findById(ownerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required"));
@@ -95,6 +101,7 @@ public class UrlManagementService {
     @Transactional(readOnly = true)
     public Page<UrlResponse> getAllUrls(AuthenticatedUser authenticatedUser, int page, int size) {
         validatePagination(page, size);
+        sqlReadinessService.requireReadyForRequest();
         if (isAdmin(authenticatedUser)) {
             return urlRepository.findAllByDeletedAtIsNull(pageRequest(page, size))
                     .map(urlDtoMapper::toResponse);
@@ -107,6 +114,7 @@ public class UrlManagementService {
     @Transactional(readOnly = true)
     public Page<UrlResponse> getDeletedUrls(AuthenticatedUser authenticatedUser, int page, int size) {
         validatePagination(page, size);
+        sqlReadinessService.requireReadyForRequest();
         if (isAdmin(authenticatedUser)) {
             return urlRepository.findAllByDeletedAtIsNotNull(pageRequest(page, size))
                     .map(urlDtoMapper::toResponse);
@@ -118,6 +126,7 @@ public class UrlManagementService {
 
     @Transactional(readOnly = true)
     public UrlResponse getUrlById(Long id, AuthenticatedUser authenticatedUser) {
+        sqlReadinessService.requireReadyForRequest();
         return findAccessibleUrl(id, authenticatedUser)
                 .map(urlDtoMapper::toResponse)
                 .orElseThrow(() -> new UrlNotFoundException("URL not found with id " + id));
@@ -125,6 +134,7 @@ public class UrlManagementService {
 
     @Transactional
     public void deleteUrl(Long id, AuthenticatedUser authenticatedUser) {
+        sqlReadinessService.requireReadyForRequest();
         Url url = findAccessibleUrl(id, authenticatedUser)
                 .orElseThrow(() -> new UrlNotFoundException("URL not found with id " + id));
         // Database authority: soft-delete succeeds first, then Redis invalidation is retried.
@@ -134,6 +144,7 @@ public class UrlManagementService {
     }
 
     public void restoreUrl(Long id, AuthenticatedUser authenticatedUser) {
+        sqlReadinessService.requireReadyForRequest();
         Optional<Url> deletedUrl;
         if (isAdmin(authenticatedUser)) {
             deletedUrl = urlRepository.findByIdAndDeletedAtIsNotNull(id);
@@ -156,6 +167,7 @@ public class UrlManagementService {
     }
 
     public int purgeDeletedUrls() {
+        sqlReadinessService.requireReadyForRequest();
         int totalDeleted = 0;
         int deletedInBatch;
         do {
@@ -167,6 +179,9 @@ public class UrlManagementService {
     
     @Scheduled(fixedDelay = 60_000)
     public void purgeDeletedUrlsOnSchedule() {
+        if (!sqlReadinessService.isReady()) {
+            return;
+        }
         int purgedCount = purgeDeletedUrls();
         if (purgedCount > 0) {
             logger.info("Purged {} deleted URLs past their retention period.", purgedCount);
@@ -193,6 +208,10 @@ public class UrlManagementService {
 
     private String saveWithGeneratedCode(Url url) {
         for (int attempt = 0; attempt < 10; attempt++) {
+            if (RequestDeadline.remainingMillis() < 100) {
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE, "Request deadline exceeded before URL creation completed");
+            }
             String shortCode = urlService.generateShortCode(url.getUrl());
             if (!urlRepository.existsByShortCode(shortCode)) {
                 url.setShortCode(shortCode);
@@ -210,28 +229,16 @@ public class UrlManagementService {
     }
 
     private void saveUrl(Url url, boolean customAlias) {
-        for (int attempt = 1; attempt <= 2; attempt++) {
-            try {
-                urlRepository.saveAndFlush(url);
-                return;
-            } catch (DataIntegrityViolationException e) {
-                if (customAlias) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT, "That custom alias is already in use", e);
-                }
-                throw e;
-            } catch (DataAccessException exception) {
-                if (attempt == 2) {
-                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                            "Database unavailable; URL mapping was not created", exception);
-                }
-                try {
-                    Thread.sleep(1_000);
-                } catch (InterruptedException interruptedException) {
-                    Thread.currentThread().interrupt();
-                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                            "Database write interrupted");
-                }
+        try {
+            urlRepository.saveAndFlush(url);
+        } catch (DataIntegrityViolationException e) {
+            if (customAlias) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "That custom alias is already in use", e);
             }
+            throw e;
+        } catch (DataAccessException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Database unavailable; URL mapping may require reconciliation", exception);
         }
     }
 

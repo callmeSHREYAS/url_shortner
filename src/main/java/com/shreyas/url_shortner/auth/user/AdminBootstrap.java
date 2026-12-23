@@ -8,16 +8,16 @@ import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import com.shreyas.url_shortner.auth.web.dto.RegisterRequest;
+import com.shreyas.url_shortner.ha.SqlReadinessService.SqlReadyEvent;
 
 @Component
-public class AdminBootstrap implements ApplicationRunner {
+public class AdminBootstrap {
     private static final Logger logger = LoggerFactory.getLogger(AdminBootstrap.class);
 
     private final String adminEmail;
@@ -39,8 +39,8 @@ public class AdminBootstrap implements ApplicationRunner {
         this.validator = validator;
     }
 
-    @Override
-    public void run(ApplicationArguments arguments) {
+    @EventListener
+    public void bootstrapWhenSqlReady(SqlReadyEvent event) {
         boolean hasEmail = hasText(adminEmail);
         boolean hasPassword = hasText(adminPassword);
         if (!hasEmail && !hasPassword) {

@@ -91,18 +91,24 @@ services:
     command: ["migrate"]
     environment:
       MIGRATION_USER: ha_migrate
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-urlsqlha-lab}
       MIGRATION_JDBC_URL: "jdbc:mysql://router1:6446,router2:6446,router3:6446,router4:6446,router5:6446/url_db?failOverReadOnly=false&connectTimeout=2000&serverTimezone=UTC&sslMode=${MYSQL_SSL_MODE:-REQUIRED}"
     volumes:
       - migration-secret:/migration:ro
+      - commissioning:/commissioning
   router-admin:
     <<: *admin
     user: "0:0"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set the lab admin password}
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-urlsqlha-lab}
     entrypoint: ["mysqlsh", "--no-defaults", "--no-wizard", "--py", "--file", "/ops/router_admin.py"]
     command: ["verify"]
     volumes:
       - ./ops/mysql:/ops:ro
       - topology:/state
       - reporting-secret:/reporting
+      - commissioning:/commissioning
       - router1-data:/routers/router1
       - router2-data:/routers/router2
       - router3-data:/routers/router3
@@ -132,6 +138,8 @@ volumes:
   migration-secret:
   runtime-secret:
   reporting-secret:
+  commissioning:
+    name: urlsqlha-commissioning
   router1-data:
   router2-data:
   router3-data:

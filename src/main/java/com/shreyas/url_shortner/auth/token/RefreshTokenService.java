@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.shreyas.url_shortner.ha.SqlReadinessService;
 import com.shreyas.url_shortner.auth.user.User;
 
 @Service
@@ -16,22 +17,26 @@ public class RefreshTokenService {
     private final TokenHasher tokenHasher;
     private final RefreshTokenProperties properties;
     private final Clock clock;
+    private final SqlReadinessService sqlReadinessService;
 
     public RefreshTokenService(
             RefreshTokenRepository refreshTokenRepository,
             OpaqueTokenGenerator opaqueTokenGenerator,
             TokenHasher tokenHasher,
             RefreshTokenProperties properties,
-            Clock tokenClock) {
+            Clock tokenClock,
+            SqlReadinessService sqlReadinessService) {
         this.refreshTokenRepository = refreshTokenRepository;
         this.opaqueTokenGenerator = opaqueTokenGenerator;
         this.tokenHasher = tokenHasher;
         this.properties = properties;
         this.clock = tokenClock;
+        this.sqlReadinessService = sqlReadinessService;
     }
 
     @Transactional
     public IssuedRefreshToken issue(User user, String userAgent, String ipAddress) {
+        sqlReadinessService.requireReadyForRequest();
         return issueForFamily(user, UUID.randomUUID().toString(), userAgent, ipAddress);
     }
 
@@ -40,6 +45,7 @@ public class RefreshTokenService {
         if (presentedToken == null || presentedToken.isBlank()) {
             throw new InvalidRefreshTokenException("Invalid refresh token");
         }
+        sqlReadinessService.requireReadyForRequest();
         RefreshToken current = refreshTokenRepository
                 .findByTokenHashForUpdate(tokenHasher.hash(presentedToken))
                 .orElseThrow(() -> new InvalidRefreshTokenException("Invalid refresh token"));
@@ -63,22 +69,26 @@ public class RefreshTokenService {
         if (presentedToken == null || presentedToken.isBlank()) {
             return;
         }
+        sqlReadinessService.requireReadyForRequest();
         refreshTokenRepository.findByTokenHashForUpdate(tokenHasher.hash(presentedToken))
                 .ifPresent(token -> revokeFamilyAt(token.getFamilyId(), clock.instant()));
     }
 
     @Transactional
     public int revokeFamily(String familyId) {
+        sqlReadinessService.requireReadyForRequest();
         return revokeFamilyAt(familyId, clock.instant());
     }
 
     @Transactional
     public int revokeAllForUser(Long userId) {
+        sqlReadinessService.requireReadyForRequest();
         return refreshTokenRepository.revokeActiveByUserId(userId, clock.instant());
     }
 
     @Transactional
     public int purgeExpired() {
+        sqlReadinessService.requireReadyForRequest();
         Instant cutoff = clock.instant().minus(properties.getExpiredRetention());
         return refreshTokenRepository.deleteExpiredBefore(cutoff);
     }

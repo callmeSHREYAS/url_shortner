@@ -28,6 +28,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.shreyas.url_shortner.auth.security.AuthenticatedUser;
+import com.shreyas.url_shortner.ha.SqlReadinessService;
 import com.shreyas.url_shortner.auth.user.Role;
 import com.shreyas.url_shortner.auth.user.User;
 import com.shreyas.url_shortner.auth.user.UserRepository;
@@ -64,6 +65,8 @@ class UrlManagementServiceTest {
     private UserRepository userRepository;
     @Mock
     private RedisInvalidationQueue redisInvalidationQueue;
+    @Mock
+    private SqlReadinessService sqlReadinessService;
 
     private UrlManagementService urlManagementService;
 
@@ -76,7 +79,8 @@ class UrlManagementServiceTest {
                 urlResolutionCache,
                 urlDtoMapper,
                 userRepository,
-                redisInvalidationQueue);
+                redisInvalidationQueue,
+                sqlReadinessService);
     }
 
     @Test
@@ -193,6 +197,34 @@ class UrlManagementServiceTest {
         assertThrows(InvalidUrlPaginationException.class,
                 () -> urlManagementService.getAllUrls(USER, -1, 50));
         verifyNoInteractions(urlRepository);
+    }
+
+    @Test
+    void paginationValidationRemainsVisibleWhenSqlIsUnavailable() {
+        org.mockito.Mockito.lenient().doThrow(new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE, "Primary SQL is not ready"))
+                .when(sqlReadinessService).requireReadyForRequest();
+
+        assertThrows(InvalidUrlPaginationException.class,
+                () -> urlManagementService.getAllUrls(USER, -1, 50));
+        verifyNoInteractions(urlRepository);
+    }
+
+    @Test
+    void sqlUnavailableRejectsUrlCreationBeforeRepositoryAccess() {
+        CreateUrlRequest request = new CreateUrlRequest();
+        request.setName("Example");
+        request.setUrl("https://example.com");
+        org.mockito.Mockito.doThrow(new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE, "Primary SQL is not ready"))
+                .when(sqlReadinessService).requireReadyForRequest();
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> urlManagementService.createUrl(request, USER));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        verifyNoInteractions(urlRepository, userRepository);
     }
 
     @Test
@@ -331,11 +363,40 @@ class UrlManagementServiceTest {
 
     @Test
     void scheduledPurgeRunsTheDeletedUrlPurge() {
+        when(sqlReadinessService.isReady()).thenReturn(true);
         when(urlRepository.purgeDeletedBeforeRetention(3600)).thenReturn(12);
 
         urlManagementService.purgeDeletedUrlsOnSchedule();
 
         verify(urlRepository).purgeDeletedBeforeRetention(3600);
+    }
+
+    @Test
+    void scheduledPurgeWaitsUntilPrimarySqlIsReady() {
+        when(sqlReadinessService.isReady()).thenReturn(false);
+
+        urlManagementService.purgeDeletedUrlsOnSchedule();
+
+        verifyNoInteractions(urlRepository);
+    }
+
+    @Test
+    void uncertainDatabaseWriteIsNotRetried() {
+        CreateUrlRequest request = new CreateUrlRequest();
+        request.setName("Example");
+        request.setUrl("https://example.com");
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L)));
+        when(urlService.generateShortCode("https://example.com")).thenReturn("abc123");
+        when(urlRepository.existsByShortCode("abc123")).thenReturn(false);
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("database timeout"))
+                .when(urlRepository).saveAndFlush(any(Url.class));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> urlManagementService.createUrl(request, USER));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        verify(urlRepository, times(1)).saveAndFlush(any(Url.class));
     }
 
     private User user(Long id) {

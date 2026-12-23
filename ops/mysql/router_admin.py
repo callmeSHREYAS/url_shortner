@@ -1,9 +1,11 @@
 """One-shot account provisioning and endpoint checks for the isolated HA lab."""
 import configparser
 import fcntl
+import hashlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, '/ops')
@@ -11,6 +13,8 @@ from lab_db import STATE, connect, credential, find_writer, require
 
 ROUTERS = tuple('router' + str(i) for i in range(1, 6))
 REPORT = Path('/reporting/password')
+COMMISSIONING = Path('/commissioning/record.json')
+SCHEMA_VALIDATION = Path('/commissioning/schema-validation.json')
 
 
 def prepare(session):
@@ -118,6 +122,54 @@ def verify(session, absent=None):
     print('PASS five independent Routers and ten SQL endpoints')
 
 
+def commission(session):
+    verify(session)
+    deployment_id = os.environ.get('DEPLOYMENT_ID', '').strip()
+    require(deployment_id, 'DEPLOYMENT_ID must identify this deployment')
+    group = json.loads((STATE / 'members.json').read_text())['group']
+    rows = session.run_sql("""
+        SELECT version, checksum, success
+        FROM url_db.flyway_schema_history
+        ORDER BY installed_rank""").fetch_all()
+    require(rows and all(row[2] for row in rows), 'Flyway history is incomplete or unsuccessful')
+    history = '\n'.join(
+        f'{version}|{checksum if checksum is not None else ""}|{int(success)}'
+        for version, checksum, success in rows)
+    history_hash = hashlib.sha256(history.encode('utf-8')).hexdigest()
+    require(SCHEMA_VALIDATION.is_file(), 'Run the Flyway schema validation job before commissioning')
+    validation = json.loads(SCHEMA_VALIDATION.read_text())
+    validated_at = int(validation.get('validatedAtEpochMillis', 0))
+    require(validation.get('deploymentId') == deployment_id,
+            'Schema validation belongs to a different deployment')
+    require(validation.get('clusterId') == group, 'Schema validation belongs to a different cluster')
+    require(validation.get('schemaVersion') == str(rows[-1][0])
+            and validation.get('schemaHistoryHash') == history_hash,
+            'Schema validation does not match the current Flyway history')
+    require(0 <= int(time.time() * 1000) - validated_at <= 10 * 60 * 1000,
+            'Schema validation is stale; run the Flyway validation job again')
+    record = {
+        'deploymentId': deployment_id,
+        'clusterId': group,
+        'schemaVersion': str(rows[-1][0]),
+        'schemaHistoryHash': history_hash,
+    }
+
+    COMMISSIONING.parent.mkdir(parents=True, exist_ok=True)
+    temporary = COMMISSIONING.with_suffix('.tmp')
+    with temporary.open('w') as stream:
+        json.dump(record, stream, sort_keys=True)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.chmod(0o444)
+    os.replace(temporary, COMMISSIONING)
+    directory = os.open(str(COMMISSIONING.parent), os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    print('PASS durable commissioning record written for deployment', deployment_id)
+
+
 action = sys.argv[1]
 with open(STATE / 'operation.lock', 'a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
@@ -127,7 +179,9 @@ with open(STATE / 'operation.lock', 'a') as lock:
             prepare(writer)
         elif action == 'verify':
             verify(writer, sys.argv[2] if len(sys.argv) > 2 else None)
+        elif action == 'commission':
+            commission(writer)
         else:
-            raise ValueError('Unknown router operation')
+            raise ValueError('Expected prepare, verify or commission')
     finally:
         writer.close()

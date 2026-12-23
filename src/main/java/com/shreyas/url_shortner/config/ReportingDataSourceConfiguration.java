@@ -21,7 +21,7 @@ public class ReportingDataSourceConfiguration {
         return new ReportingPool(
                 environment.getProperty(
                         "spring.datasource.reporting.url",
-                        "jdbc:mysql://router1:7557,router2:7557,router3:7557,router4:7557,router5:7557/url_db?readOnlyProp=true&connectTimeout=2000&serverTimezone=UTC"),
+                        "jdbc:mysql://router1:6447,router2:6447,router3:6447,router4:6447,router5:6447/url_db?readOnlyProp=true&connectTimeout=200&socketTimeout=1100&serverTimezone=UTC"),
                 environment.getProperty("spring.datasource.reporting.username", "ha_report"),
                 reportingPassword(environment),
                 environment.getProperty(
@@ -78,7 +78,8 @@ public class ReportingDataSourceConfiguration {
                 configuration.setDriverClassName("com.mysql.cj.jdbc.Driver");
                 configuration.setMaximumPoolSize(3);
                 configuration.setMinimumIdle(0);
-                configuration.setConnectionTimeout(2000);
+                configuration.setConnectionTimeout(650);
+                configuration.setValidationTimeout(500);
                 dataSource = new HikariDataSource(configuration);
             }
             return dataSource;

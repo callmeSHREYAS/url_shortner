@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -23,6 +24,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.shreyas.url_shortner.auth.user.User;
+import com.shreyas.url_shortner.ha.SqlReadinessService;
 
 @ExtendWith(MockitoExtension.class)
 class RefreshTokenServiceTest {
@@ -30,6 +32,8 @@ class RefreshTokenServiceTest {
 
     @Mock
     private RefreshTokenRepository refreshTokenRepository;
+    @Mock
+    private SqlReadinessService sqlReadinessService;
 
     private TokenHasher tokenHasher;
     private RefreshTokenService refreshTokenService;
@@ -45,7 +49,9 @@ class RefreshTokenServiceTest {
                 new OpaqueTokenGenerator(),
                 tokenHasher,
                 properties,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                sqlReadinessService);
+        lenient().doNothing().when(sqlReadinessService).requireReadyForRequest();
     }
 
     @Test

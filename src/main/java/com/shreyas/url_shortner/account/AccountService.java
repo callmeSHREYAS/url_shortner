@@ -10,20 +10,27 @@ import org.springframework.web.server.ResponseStatusException;
 import com.shreyas.url_shortner.account.dto.AccountResponse;
 import com.shreyas.url_shortner.account.dto.SignInRequest;
 import com.shreyas.url_shortner.account.dto.SignUpRequest;
+import com.shreyas.url_shortner.ha.SqlReadinessService;
 
 @Service
 public class AccountService {
     private final UserAccountRepository accountRepository;
     private final PasswordEncoder passwordEncoder;
+    private final SqlReadinessService sqlReadinessService;
 
-    public AccountService(UserAccountRepository accountRepository, PasswordEncoder passwordEncoder) {
+    public AccountService(
+            UserAccountRepository accountRepository,
+            PasswordEncoder passwordEncoder,
+            SqlReadinessService sqlReadinessService) {
         this.accountRepository = accountRepository;
         this.passwordEncoder = passwordEncoder;
+        this.sqlReadinessService = sqlReadinessService;
     }
 
     @Transactional
     public AccountResponse signUp(SignUpRequest request) {
         String email = normalizeEmail(request.email());
+        sqlReadinessService.requireReadyForRequest();
         if (accountRepository.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists");
         }
@@ -39,6 +46,7 @@ public class AccountService {
     @Transactional(readOnly = true)
     public AccountResponse signIn(SignInRequest request) {
         String email = normalizeEmail(request.email());
+        sqlReadinessService.requireReadyForRequest();
         UserAccount account = accountRepository.findByEmail(email)
                 .filter(candidate -> passwordEncoder.matches(request.password(), candidate.getPasswordHash()))
                 .orElseThrow(() -> new ResponseStatusException(
@@ -50,6 +58,7 @@ public class AccountService {
 
     @Transactional(readOnly = true)
     public AccountResponse getAccount(Long id) {
+        sqlReadinessService.requireReadyForRequest();
         return accountRepository.findById(id)
                 .map(this::toResponse)
                 .orElseThrow(() -> new ResponseStatusException(
