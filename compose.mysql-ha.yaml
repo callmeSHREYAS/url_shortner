@@ -1,0 +1,63 @@
+# DB-01 — The lab uses distinct volumes and server IDs. The old mysql-data
+# volume is never mounted. Docker DNS provides stable member addresses.
+name: urlsqlha
+x-mysql-image: &image mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+x-member: &member
+  image: *image
+  restart: unless-stopped
+  environment:
+    MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set the lab admin password}
+    MYSQL_ROOT_HOST: "%"
+    # Avoid unrelated local GTIDs from the timezone import before the first election.
+    MYSQL_INITDB_SKIP_TZINFO: "1"
+    TZ: UTC
+  networks: [database]
+  healthcheck:
+    # Local SQL availability is independent of quorum. Recovery must reach
+    # offline members even before they can safely serve application traffic.
+    test: ["CMD-SHELL", "MYSQL_PWD=$${MYSQL_ROOT_PASSWORD} mysql -h127.0.0.1 -uroot -e 'SELECT 1'"]
+    interval: 5s
+    timeout: 3s
+    retries: 24
+services:
+  db1:
+    <<: *member
+    hostname: db1
+    command: ["--server-id=1", "--report-host=db1", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--binlog-format=ROW", "--log-replica-updates=ON", "--log-bin=mysql-bin", "--performance-schema=ON"]
+    volumes: [db1-gtid:/var/lib/mysql]
+  db2:
+    <<: *member
+    hostname: db2
+    command: ["--server-id=2", "--report-host=db2", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--binlog-format=ROW", "--log-replica-updates=ON", "--log-bin=mysql-bin", "--performance-schema=ON"]
+    volumes: [db2-gtid:/var/lib/mysql]
+  db3:
+    <<: *member
+    hostname: db3
+    command: ["--server-id=3", "--report-host=db3", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--binlog-format=ROW", "--log-replica-updates=ON", "--log-bin=mysql-bin", "--performance-schema=ON"]
+    volumes: [db3-gtid:/var/lib/mysql]
+  mysqlsh: &admin
+    image: *image
+    profiles: [admin]
+    networks: [database]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set the lab admin password}
+    volumes:
+      - ./ops/mysql:/ops:ro
+      - topology:/state
+    entrypoint: ["mysqlsh", "--no-defaults", "--no-wizard", "--py", "--file", "/ops/cluster.py"]
+    command: ["status"]
+  # HA-06 — The watcher can recover a known group after a full restart.
+  # It never commissions a fresh deployment or participates in elections.
+  recovery:
+    <<: *admin
+    profiles: []
+    restart: unless-stopped
+    command: ["watch"]
+volumes:
+  db1-gtid:
+  db2-gtid:
+  db3-gtid:
+  topology:
+networks:
+  database:
+    internal: true
