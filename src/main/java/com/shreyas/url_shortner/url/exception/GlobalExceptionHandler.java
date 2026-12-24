@@ -21,6 +21,13 @@ import com.shreyas.url_shortner.auth.token.ReusedRefreshTokenException;
 @ControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler({org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.dao.DataAccessResourceFailureException.class,
+            org.springframework.dao.TransientDataAccessResourceException.class})
+    public ResponseEntity<Map<String, Object>> databaseUnavailable() {
+        return errorResponse(HttpStatus.SERVICE_UNAVAILABLE, "Database temporarily unavailable");
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {
         Map<String, Object> errors = new LinkedHashMap<>();

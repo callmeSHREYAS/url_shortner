@@ -1,27 +1,131 @@
+x-mysql-image: &image mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+x-member: &member
+  image: *image
+  restart: unless-stopped
+  environment:
+    MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+    MYSQL_ROOT_HOST: "%"
+    MYSQL_INITDB_SKIP_TZINFO: "1"
+    TZ: UTC
+  networks: [database]
+  healthcheck:
+    test: ["CMD-SHELL", "MYSQL_PWD=$${MYSQL_ROOT_PASSWORD} mysql -h127.0.0.1 -uroot -e 'SELECT 1'"]
+    interval: 5s
+    timeout: 3s
+    retries: 24
+x-router: &router
+  image: container-registry.oracle.com/mysql/community-router:8.4@sha256:d704471c2bb78fa833790dc197959c004d09af5aa18f5f153ff40e7268f54043
+  restart: unless-stopped
+  entrypoint: ["bash", "/ops/router.sh"]
+  healthcheck:
+    test: ["CMD", "bash", "/ops/router.sh", "primary"]
+    interval: 5s
+    timeout: 4s
+    retries: 3
+    start_period: 30s
+# Resolve even stopped Routers locally. DNS retries otherwise delay pool validation.
+x-router-hosts: &router-hosts
+  router1: &router1-ip 172.30.250.31
+  router2: &router2-ip 172.30.250.32
+  router3: &router3-ip 172.30.250.33
+  router4: &router4-ip 172.30.250.34
+  router5: &router5-ip 172.30.250.35
+
+x-app-db: &app-db
+  SPRING_DATASOURCE_USERNAME: url_app
+  SPRING_DATASOURCE_PASSWORD: ${MYSQL_APP_PASSWORD:?Set MYSQL_APP_PASSWORD}
+  SPRING_FLYWAY_ENABLED: "false"
+  SPRING_JPA_HIBERNATE_DDL_AUTO: none
+  SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: 14000
+  SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT: 1500
+
 services:
-  mysql:
-    image: mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
-    container_name: mysql-url-shortner
-    networks:
-      - url-shortener-internal
-
-    restart: always
-
+  db1:
+    <<: *member
+    hostname: db1
+    command: ["--server-id=1", "--report-host=db1", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--binlog-format=ROW", "--log-replica-updates=ON", "--log-bin=mysql-bin", "--performance-schema=ON"]
+    volumes: [db1-data:/var/lib/mysql]
+  db2:
+    <<: *member
+    hostname: db2
+    command: ["--server-id=2", "--report-host=db2", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--binlog-format=ROW", "--log-replica-updates=ON", "--log-bin=mysql-bin", "--performance-schema=ON"]
+    volumes: [db2-data:/var/lib/mysql]
+  db3:
+    <<: *member
+    hostname: db3
+    command: ["--server-id=3", "--report-host=db3", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--binlog-format=ROW", "--log-replica-updates=ON", "--log-bin=mysql-bin", "--performance-schema=ON"]
+    volumes: [db3-data:/var/lib/mysql]
+  cluster:
+    image: *image
+    profiles: [admin]
+    user: "0:0"
+    networks: [database]
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
-      MYSQL_DATABASE: url_db
-
-    ports:
-      - "3306:3306"
-
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      MYSQL_APP_PASSWORD: ${MYSQL_APP_PASSWORD:?Set MYSQL_APP_PASSWORD}
+    entrypoint: ["mysqlsh", "--no-defaults", "--no-wizard", "--py", "--file", "/ops/cluster.py"]
+    command: ["status"]
     volumes:
-      - mysql-data:/var/lib/mysql
+      - ./ops/mysql:/ops:ro
+      - router1-data:/router1
+      - router2-data:/router2
+      - router3-data:/router3
+      - router4-data:/router4
+      - router5-data:/router5
 
-    healthcheck:
-      test: [ "CMD-SHELL", "mysqladmin ping -h localhost -p\"$${MYSQL_ROOT_PASSWORD}\"" ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+  migrate:
+    profiles: [admin]
+    build: .
+    networks: [database]
+    entrypoint: ["java", "-Dloader.main=com.shreyas.url_shortner.migration.SchemaJob", "-cp", "app.jar", "org.springframework.boot.loader.launch.PropertiesLauncher"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      MIGRATION_URL: jdbc:mysql://router1:6446,router2:6446,router3:6446,router4:6446,router5:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=1500&socketTimeout=60000&retriesAllDown=1
+
+  router1:
+    <<: *router
+    hostname: router1
+    networks:
+      database: {}
+      url-shortener-internal:
+        ipv4_address: *router1-ip
+    volumes: [router1-data:/router, ./ops/mysql:/ops:ro]
+
+  router2:
+    <<: *router
+    hostname: router2
+    networks:
+      database: {}
+      url-shortener-internal:
+        ipv4_address: *router2-ip
+    volumes: [router2-data:/router, ./ops/mysql:/ops:ro]
+
+  router3:
+    <<: *router
+    hostname: router3
+    networks:
+      database: {}
+      url-shortener-internal:
+        ipv4_address: *router3-ip
+    volumes: [router3-data:/router, ./ops/mysql:/ops:ro]
+
+  router4:
+    <<: *router
+    hostname: router4
+    networks:
+      database: {}
+      url-shortener-internal:
+        ipv4_address: *router4-ip
+    volumes: [router4-data:/router, ./ops/mysql:/ops:ro]
+
+  router5:
+    <<: *router
+    hostname: router5
+    networks:
+      database: {}
+      url-shortener-internal:
+        ipv4_address: *router5-ip
+    volumes: [router5-data:/router, ./ops/mysql:/ops:ro]
 
   redis-primary:
     image: redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
@@ -282,6 +386,7 @@ services:
 
 
   app1:
+    extra_hosts: *router-hosts
     build:
       context: .
       dockerfile: Dockerfile
@@ -293,8 +398,6 @@ services:
     restart: always
 
     depends_on:
-      mysql:
-        condition: service_healthy
       sentinel-1:
         condition: service_started
 
@@ -304,9 +407,8 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-1
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      <<: *app-db
+      SPRING_DATASOURCE_URL: jdbc:mysql://router1:6446,router2:6446,router3:6446,router4:6446,router5:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
@@ -323,6 +425,7 @@ services:
       start_period: 45s
 
   app2:
+    extra_hosts: *router-hosts
     build:
       context: .
       dockerfile: Dockerfile
@@ -334,8 +437,6 @@ services:
     restart: always
 
     depends_on:
-      mysql:
-        condition: service_healthy
       sentinel-1:
         condition: service_started
 
@@ -345,9 +446,8 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-2
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      <<: *app-db
+      SPRING_DATASOURCE_URL: jdbc:mysql://router2:6446,router3:6446,router4:6446,router5:6446,router1:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
@@ -364,6 +464,7 @@ services:
       start_period: 45s
 
   app3:
+    extra_hosts: *router-hosts
     build:
       context: .
       dockerfile: Dockerfile
@@ -375,8 +476,6 @@ services:
     restart: always
 
     depends_on:
-      mysql:
-        condition: service_healthy
       sentinel-1:
         condition: service_started
 
@@ -386,9 +485,8 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-3
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      <<: *app-db
+      SPRING_DATASOURCE_URL: jdbc:mysql://router3:6446,router4:6446,router5:6446,router1:6446,router2:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
@@ -405,6 +503,7 @@ services:
       start_period: 45s
 
   app4:
+    extra_hosts: *router-hosts
     build:
       context: .
       dockerfile: Dockerfile
@@ -416,8 +515,6 @@ services:
     restart: always
 
     depends_on:
-      mysql:
-        condition: service_healthy
       sentinel-1:
         condition: service_started
 
@@ -427,9 +524,8 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-4
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      <<: *app-db
+      SPRING_DATASOURCE_URL: jdbc:mysql://router4:6446,router5:6446,router1:6446,router2:6446,router3:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
@@ -446,6 +542,7 @@ services:
       start_period: 45s
 
   app5:
+    extra_hosts: *router-hosts
     build:
       context: .
       dockerfile: Dockerfile
@@ -457,8 +554,6 @@ services:
     restart: always
 
     depends_on:
-      mysql:
-        condition: service_healthy
       sentinel-1:
         condition: service_started
 
@@ -468,9 +563,8 @@ services:
     environment:
       SERVER_PORT: 8081
       INSTANCE_NAME: APP-5
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/url_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      <<: *app-db
+      SPRING_DATASOURCE_URL: jdbc:mysql://router5:6446,router1:6446,router2:6446,router3:6446,router4:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
       ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
@@ -550,7 +644,14 @@ services:
     command: ["run", "/scripts/load-test.js"]
 
 volumes:
-  mysql-data:
+  db1-data:
+  db2-data:
+  db3-data:
+  router1-data:
+  router2-data:
+  router3-data:
+  router4-data:
+  router5-data:
   zookeeper1-data:
   zookeeper1-datalog:
   redis-primary-data:
@@ -558,6 +659,8 @@ volumes:
   redis-replica-2-data:
 
 networks:
+  database:
+    internal: true
   url-shortener-internal:
     ipam:
       config:
