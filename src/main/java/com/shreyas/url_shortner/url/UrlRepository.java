@@ -8,15 +8,12 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
-import jakarta.persistence.QueryHint;
-import org.springframework.data.jpa.repository.QueryHints;
 
 public interface UrlRepository extends JpaRepository<Url, Long> {
     boolean existsByShortCode(String shortCode);
 
     Optional<Url> findByShortCode(String shortCode);
 
-    @QueryHints(@QueryHint(name = "jakarta.persistence.query.timeout", value = "800"))
     Optional<Url> findByShortCodeAndDeletedAtIsNull(String shortCode);
 
     Optional<Url> findByIdAndOwner_Id(Long id, Long ownerId);

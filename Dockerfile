@@ -27,7 +27,5 @@ COPY --from=builder /app/target/*.jar app.jar
 # Expose Spring Boot port
 EXPOSE 8081
 
-# The runtime account password is persisted outside the application image.
-# This wrapper loads it for the normal process; the Flyway container overrides
-# the entrypoint and reads its separate migration credential directly.
-ENTRYPOINT ["bash", "-lc", "if [ -f /runtime/password ]; then export SPRING_DATASOURCE_PASSWORD=\"$(cat /runtime/password)\"; fi; if [ -f /reporting/password ]; then export REPORTING_DATABASE_PASSWORD=\"$(cat /reporting/password)\"; fi; exec java -jar app.jar"]
+# Run the application
+ENTRYPOINT ["java","-jar","app.jar"]

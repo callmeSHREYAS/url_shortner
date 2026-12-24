@@ -33,7 +33,7 @@ The system is designed to handle the high-read traffic pattern normally associat
 * ⚡ **Redis** caching for fast URL resolution
 * 🚫 Negative caching for invalid short codes
 * 🗄️ **MySQL** persistent storage
-* 🗄️ Shared MySQL datasource for all application instances
+* 🗄️ Five MySQL Routers and a three-member InnoDB Cluster
 * ⚖️ **Nginx** load balancing
 * 📦 Multiple Spring Boot application instances
 * 🚦 IP-based rate limiting for URL creation
@@ -313,16 +313,17 @@ Because the application instances are designed to be stateless, traffic can be d
 
 # 🗄️ Database Architecture
 
-The Docker environment contains one MySQL database shared by the application instances, with its data stored in a persistent Docker volume.
+All five Spring Boot instances use the same logical database, `url_db`. Each starts with its own Router and tries the next number on failure, wrapping from 5 to 1.
 
 ```text
-                 ┌────────────────────┐
-                 │       MySQL        │
-                 │    READ / WRITE    │
-                 └────────────────────┘
+Nginx ? app1 ? app5 ? router1 ? router5 (6446) ? current MySQL primary
+                                                       ? replication
+                                                 two secondaries
 ```
 
-All application instances use the same MySQL datasource for reads and writes.
+Reads and writes go to the primary. A majority of two can elect a new writer. Losing a Router changes the connection path without changing the writer. Each member and Router has its own persistent volume. This improves availability while write capacity remains limited to one primary.
+
+See [MySQL operations](docs/mysql-ha.md) for migration, restart, status, rollback and automated failure drills. One Docker host remains a shared risk. Keep separate backups because deletes replicate too.
 
 ---
 
@@ -389,7 +390,7 @@ Redis caches short-link lookups; MySQL remains the source of truth for URL mappi
 
 Use only a disposable local stack: this test intentionally stops a Redis container.
 
-1. Start the stack with `docker compose up -d --build`. Open `http://localhost:8081`, sign in with a test account, and create a short link. Confirm it redirects to the intended URL.
+1. Follow the [first start instructions](#2-start-the-complete-stack). Open `http://localhost:8081`, sign in with a test account, and create a short link. Confirm it redirects to the intended URL.
 2. Ask all three Sentinels which node is primary and record the address. In PowerShell:
 
    ```powershell
@@ -627,34 +628,22 @@ cd url_shortner
 
 ## 2. Start the Complete Stack
 
-Create a local `.env` file from the example and set a unique MySQL root password:
+**Existing installations** should follow the [migration steps](docs/mysql-ha.md#existing-data) before starting any new apps. Keep the old volume and the original short-code secret.
+
+For a fresh installation use Docker Compose v2 or later with Linux containers. Copy `.env.example` to `.env` only if absent. Replace all placeholders. Use different random root and app passwords and keep `SHORT_CODE_SECRET` stable across deployments (at least 32 random bytes).
+
+Run these PowerShell commands in order. Stop on the first error.
 
 ```powershell
-Copy-Item .env.example .env
+docker compose --profile admin config --quiet
+docker compose up -d --wait db1 db2 db3
+docker compose run --rm cluster init
+docker compose up -d --wait router1 router2 router3 router4 router5 sentinel-3 zookeeper1
+docker compose run --rm --build migrate
+docker compose up -d --build --wait
 ```
 
-Edit `.env` before starting the stack. The file is ignored by Git.
-Set `SHORT_CODE_SECRET` to a unique random value of at least 32 bytes. Use the same value for every application instance and keep it stable; it is required to generate new codes.
-
-```bash
-docker compose up --build
-```
-
-The Docker Compose environment starts:
-
-```text
-MySQL
-Redis
-Spring Boot App 1
-Spring Boot App 2
-Spring Boot App 3
-Spring Boot App 4
-Spring Boot App 5
-Nginx
-ZooKeeper
-```
-
-The repository's Compose configuration defines one MySQL database, Redis, five application containers, Nginx, and one ZooKeeper service.
+The first two jobs create the cluster and apply the existing Flyway migrations. Applications use a limited account. Open http://localhost:8081 once Nginx is healthy. For a stopped cluster, use the [complete outage steps](docs/mysql-ha.md#complete-outage).
 
 ---
 
@@ -680,21 +669,13 @@ docker compose logs -f app1
 
 ---
 
-## 5. Stop the Application
+## 5. Stop application traffic
 
-```bash
-docker compose down
+```powershell
+docker compose stop nginx app1 app2 app3 app4 app5
 ```
 
----
-
-## 6. Remove Containers and Volumes
-
-```bash
-docker compose down -v
-```
-
-> ⚠️ This removes the persistent Docker volumes and therefore deletes the local database data.
+This leaves the database running. Avoid removing volumes. See [MySQL operations](docs/mysql-ha.md) before stopping every database member.
 
 ---
 
@@ -732,11 +713,7 @@ docker logs -f url-shortner-1
 
 The k6 scenarios exercise URL creation, redirects, and paginated listing through Nginx. Each successful iteration creates a persistent URL record, so use a non-production environment.
 
-Start the stack:
-
-```bash
-docker compose up --build -d
-```
+Follow the [first start instructions](#2-start-the-complete-stack) before running k6.
 
 Run the default load test in the pinned k6 container (no local k6 installation required):
 
@@ -914,7 +891,7 @@ The current project demonstrates several distributed-system concepts, but there 
 
 * [x] Redis Sentinel in local Docker Compose
 * [ ] Redis Cluster (sharding)
-* [ ] Highly available MySQL
+* [x] MySQL failover on one Docker host
 * [ ] Database connection-pool tuning
 * [ ] Database indexing review
 * [ ] Automated backups
@@ -951,7 +928,7 @@ The current project demonstrates several distributed-system concepts, but there 
 
 # 🔐 Security Note
 
-The Compose stack reads the MySQL root password from the ignored `.env` file.
+The Compose stack reads separate MySQL root and app passwords from the ignored `.env` file.
 Do not commit `.env` or use development credentials in production.
 
 For production deployment, use:

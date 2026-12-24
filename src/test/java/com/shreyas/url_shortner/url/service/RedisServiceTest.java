@@ -19,8 +19,6 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
-import com.shreyas.url_shortner.ha.RequestDeadline;
-
 @ExtendWith(MockitoExtension.class)
 class RedisServiceTest {
     @Mock
@@ -78,17 +76,6 @@ class RedisServiceTest {
         assertNull(redisService.get("code"));
         assertTrue(redisService.getResult("code").status()
                 == RedisService.RedisReadStatus.UNAVAILABLE);
-    }
-
-    @Test
-    void doesNotStartRedisWorkAfterTheRequestDeadline() {
-        try (RequestDeadline.Scope ignored = RequestDeadline.start(
-                System.nanoTime() - RequestDeadline.REQUEST_BUDGET.toNanos() - 1)) {
-            assertTrue(redisService.getResult("code").status()
-                    == RedisService.RedisReadStatus.UNAVAILABLE);
-        }
-
-        verifyNoInteractions(redisTemplate);
     }
 
     @Test

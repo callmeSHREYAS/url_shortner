@@ -19,7 +19,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.shreyas.url_shortner.account.dto.SignInRequest;
 import com.shreyas.url_shortner.account.dto.SignUpRequest;
-import com.shreyas.url_shortner.ha.SqlReadinessService;
 
 @ExtendWith(MockitoExtension.class)
 class AccountServiceTest {
@@ -28,9 +27,6 @@ class AccountServiceTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
-
-    @Mock
-    private SqlReadinessService sqlReadinessService;
 
     @InjectMocks
     private AccountService accountService;

@@ -7,9 +7,6 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
-import org.springframework.dao.DataAccessException;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,6 +20,13 @@ import com.shreyas.url_shortner.auth.token.ReusedRefreshTokenException;
 
 @ControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler({org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.dao.DataAccessResourceFailureException.class,
+            org.springframework.dao.TransientDataAccessResourceException.class})
+    public ResponseEntity<Map<String, Object>> databaseUnavailable() {
+        return errorResponse(HttpStatus.SERVICE_UNAVAILABLE, "Database temporarily unavailable");
+    }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {
@@ -57,16 +61,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidUrlPaginationException.class)
     public ResponseEntity<Map<String, Object>> handleInvalidUrlPagination(InvalidUrlPaginationException ex) {
         return errorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
-    }
-
-    @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<Map<String, Object>> handleDataConflict(DataIntegrityViolationException ex) {
-        return errorResponse(HttpStatus.CONFLICT, "Request conflicts with existing data");
-    }
-
-    @ExceptionHandler({DataAccessException.class, TransactionException.class})
-    public ResponseEntity<Map<String, Object>> handleDatabaseUnavailable(RuntimeException ex) {
-        return errorResponse(HttpStatus.SERVICE_UNAVAILABLE, "Database is temporarily unavailable");
     }
 
     @ExceptionHandler(UrlNotFoundException.class)

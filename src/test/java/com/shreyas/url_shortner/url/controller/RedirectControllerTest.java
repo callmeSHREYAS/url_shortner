@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.lenient;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -18,7 +17,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.view.RedirectView;
 
-import com.shreyas.url_shortner.ha.SqlReadinessService;
 import com.shreyas.url_shortner.url.Url;
 import com.shreyas.url_shortner.url.UrlRepository;
 import com.shreyas.url_shortner.url.service.RedisService;
@@ -32,16 +30,13 @@ class RedirectControllerTest {
 
     @Mock
     private RedisService redisService;
-    @Mock
-    private SqlReadinessService sqlReadinessService;
 
     private RedirectController controller;
 
     @BeforeEach
     void setUp() {
         controller = new RedirectController(urlRepository, redisService, new UrlResolutionCache(),
-                new RedisFallbackGuard(), sqlReadinessService);
-        lenient().doNothing().when(sqlReadinessService).requireReadyForRequest();
+                new RedisFallbackGuard());
     }
 
     @Test
@@ -86,21 +81,6 @@ class RedirectControllerTest {
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
         verify(redisService).cacheNotFound("deleted1");
-    }
-
-    @Test
-    void sqlUnavailableAfterRedisMissReturnsServiceUnavailableInsteadOfNotFound() {
-        org.mockito.Mockito.doThrow(new ResponseStatusException(
-                HttpStatus.SERVICE_UNAVAILABLE, "Primary SQL is not ready"))
-                .when(sqlReadinessService).requireReadyForRequest();
-        when(redisService.getResult("unknown1")).thenReturn(RedisService.RedisReadResult.miss());
-
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
-                () -> controller.redirect("unknown1"));
-
-        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
-        verifyNoInteractions(urlRepository);
     }
 
     @Test

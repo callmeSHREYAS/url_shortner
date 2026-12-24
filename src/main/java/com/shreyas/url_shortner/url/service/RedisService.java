@@ -9,8 +9,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
-import com.shreyas.url_shortner.ha.RequestDeadline;
-
 @Service
 public class RedisService {
     private static final Logger logger = LoggerFactory.getLogger(RedisService.class);
@@ -20,9 +18,8 @@ public class RedisService {
 
     private static final Duration NOT_FOUND_TTL = Duration.ofSeconds(30);
     private static final Duration MAX_URL_TTL = Duration.ofHours(1);
-    private static final int MAX_ATTEMPTS = 2;
-    private static final long REDIS_OPERATION_TIMEOUT_MILLIS = 500;
-    private static final long RETRY_WINDOW_MILLIS = 600;
+    private static final int MAX_ATTEMPTS = 3;
+    private static final long RETRY_WINDOW_MILLIS = 10_000;
 
     private final RedisTemplate<String, String> redisTemplate;
 
@@ -116,7 +113,10 @@ public class RedisService {
         }
     }
 
-    /** Runs at most two Redis attempts, each bounded by client timeouts and the remaining request budget. */
+    /**
+     * Runs a Redis operation at most three times within ten seconds.
+     * Backoff keeps failover retries from becoming a request storm.
+     */
     private <T> T executeWithRetry(java.util.function.Supplier<T> operation,
                                    String operationName,
                                    String key) {
@@ -124,10 +124,6 @@ public class RedisService {
         DataAccessException lastException = null;
 
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            long remainingMillis = RequestDeadline.remainingMillis();
-            if (remainingMillis <= REDIS_OPERATION_TIMEOUT_MILLIS) {
-                break;
-            }
             try {
                 T result = operation.get();
                 if (attempt > 1) {
@@ -141,13 +137,11 @@ public class RedisService {
             }
 
             long elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000;
-            if (attempt == MAX_ATTEMPTS
-                    || elapsedMillis >= RETRY_WINDOW_MILLIS
-                    || RequestDeadline.remainingMillis() <= REDIS_OPERATION_TIMEOUT_MILLIS + 25) {
+            if (attempt == MAX_ATTEMPTS || elapsedMillis >= RETRY_WINDOW_MILLIS) {
                 break;
             }
 
-            long delayMillis = Math.min(25L * attempt, RETRY_WINDOW_MILLIS - elapsedMillis);
+            long delayMillis = Math.min(100L * attempt, RETRY_WINDOW_MILLIS - elapsedMillis);
             if (delayMillis > 0) {
                 try {
                     Thread.sleep(delayMillis);

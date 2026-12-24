@@ -12,15 +12,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.shreyas.url_shortner.ha.SqlReadinessService;
-
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
     @Mock
     private UserRepository userRepository;
-
-    @Mock
-    private SqlReadinessService sqlReadinessService;
 
     @InjectMocks
     private UserService userService;

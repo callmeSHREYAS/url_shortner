@@ -1,76 +1,53 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-name=$HOSTNAME
-[[ $name =~ ^router[1-5]$ ]] || exit 2
 base=/router/instance
 conf=$base/mysqlrouter.conf
+user=ha_$HOSTNAME
+password=$(</router/metadata.password)
 
-# SQL-02 — Use a fresh authenticated connection for each  role check.
-# The reporting listener can fail independently when no secondary is ready.
-case "${1:-start}" in
-  primary|reporting)
-    port=6446
-    expected=00
-    if [[ $1 == reporting ]]; then port=6447; expected=11; fi
-    flags=$(MYSQL_PWD=$(</router/probe.password) timeout 3 mysql --no-defaults \
-      --connect-timeout=2 -h127.0.0.1 -P"$port" -u"probe_$name" -BN \
-      -e 'SELECT CONCAT(@@read_only,@@super_read_only)')
-    [[ $flags == "$expected" ]]
-    exit ;;
-  start) ;;
-  *) exit 2 ;;
-esac
+writable() {
+  MYSQL_PWD=$password mysql --no-defaults --ssl-mode=REQUIRED --connect-timeout=2 \
+    -h"$1" -P"$2" -u"$user" -BN -e 'SELECT @@read_only + @@super_read_only' | grep -qx 0
+}
 
-if [[ ! -f /router/ready ]]; then
-  # RT-01 — Do not overwrite a partial bootstrap or create duplicate
-  # registrations. An operator must reconcile any interrupted registration.
-  [[ ! -e $base ]] || { echo "Inspect partial bootstrap for $name" >&2; exit 1; }
-  user=ha_$name
-  password=$(</router/metadata.password)
+if [[ ${1:-} == primary ]]; then
+  if writable 127.0.0.1 6446; then
+    touch /tmp/router-ready
+    exit 0
+  fi
+  # A client arriving during the first metadata refresh can leave 6446 closed.
+  # Only recycle a Router that has never become ready and has a reachable writer.
+  if [[ ! -f /tmp/router-ready && $(</proc/1/comm) == mysqlrouter ]]; then
+    for host in db1 db2 db3; do
+      if writable "$host" 3306; then
+        echo 'Writer available but startup probe failed. Restarting Router.' > /proc/1/fd/2
+        kill -TERM 1
+        break
+      fi
+    done
+  fi
+  exit 1
+fi
+rm -f /tmp/router-ready
+
+if [[ ! -e $base ]]; then
   seed=
   for host in db1 db2 db3; do
-    if MYSQL_PWD=$password mysql --no-defaults -h"$host" -u"$user" --connect-timeout=2 \
-        -BN -e 'SELECT @@super_read_only' | grep -qx 0; then
+    if writable "$host" 3306; then
       seed=$host
       break
     fi
   done
-  [[ -n $seed ]] || { echo 'Waiting for a writable seed' >&2; exit 1; }
+  [[ -n $seed ]] || exit 1
   printf '%s\n%s\n' "$password" "$password" | mysqlrouter --bootstrap "$user@$seed:3306" \
-    --account "$user" --account-create never --name "$name" --report-host "$name" \
-    --directory "$base" --disable-rest --disable-rw-split --conf-base-port 6446
-  unset password
-  # Remove unused X protocol routes. Bootstrap normally permits reads on
-  # the primary when secondaries disappear, so enforce strict round-robin.
-  awk '
-    /^\[/ {skip = ($0 ~ /^\[routing:.*_x_/)}
-    skip {next}
-    /^routing_strategy=round-robin-with-fallback/ {print "routing_strategy=round-robin"; next}
-    {print}
-  ' "$conf" > "$conf.strict"
-  mv "$conf.strict" "$conf"
+    --account "$user" --account-create never --name "$HOSTNAME" --report-host "$HOSTNAME" \
+    --directory "$base" --disable-rest --disable-rw-split --conf-base-port 6446 \
+    --ssl-mode REQUIRED --client-ssl-mode REQUIRED --server-ssl-mode REQUIRED
+  # Keep only classic protocol writes.
+  awk '/^\[/ {skip = /^\[routing:/ && !/_rw\]/ || /_x_/} !skip' "$conf" > "$conf.tmp"
+  mv "$conf.tmp" "$conf"
+  touch "$base/ready"
 fi
-
-# RT-02 — Restarts use the local keyring and dynamic server list, even
-# when the host used for first bootstrap has since failed.
-[[ -s $base/mysqlrouter.key && -s $base/data/keyring && -s $base/data/state.json ]]
-grep -Fxq "user=ha_$name" "$conf"
-# Check each listener as a unit. A global grep could accept swapped ports,
-# a primary fallback or an additional listener on a reused volume.
-awk '
-  /^\[/ {route = ($0 ~ /^\[routing:/); if (route) n++; next}
-  route && /^bind_port=/ {port[n]=substr($0,11)}
-  route && /^destinations=/ {dest[n]=substr($0,14)}
-  route && /^routing_strategy=/ {strategy[n]=substr($0,18)}
-  END {
-    for (i=1; i<=n; i++) {
-      if (port[i]=="6446" && dest[i]=="metadata-cache://linksCluster/?role=PRIMARY" && strategy[i]=="first-available") rw++
-      if (port[i]=="6447" && dest[i]=="metadata-cache://linksCluster/?role=SECONDARY" && strategy[i]=="round-robin") ro++
-    }
-    exit !(n==2 && rw==1 && ro==1)
-  }
-' "$conf" || { echo "Unsafe listener configuration for $name" >&2; exit 1; }
-if [[ ! -f /router/ready ]]; then printf '%s\n' "$name" > /router/ready; fi
-[[ $(</router/ready) == "$name" ]]
+[[ -f $base/ready ]] || { echo "Inspect interrupted bootstrap on $HOSTNAME"; exit 1; }
 exec mysqlrouter --config "$conf"

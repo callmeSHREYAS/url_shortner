@@ -33,7 +33,7 @@ class AdminBootstrapTest {
 
     @Test
     void doesNothingWhenBootstrapCredentialsAreNotConfigured() {
-        createBootstrap("", "").bootstrapWhenSqlReady(null);
+        createBootstrap("", "").run(null);
 
         verify(userService, never()).existsByRole(Role.ADMIN);
         verify(userService, never()).save(any(User.class));
@@ -41,8 +41,7 @@ class AdminBootstrapTest {
 
     @Test
     void requiresBothBootstrapValues() {
-        assertThrows(IllegalStateException.class,
-                () -> createBootstrap("admin@example.com", "").bootstrapWhenSqlReady(null));
+        assertThrows(IllegalStateException.class, () -> createBootstrap("admin@example.com", "").run(null));
 
         verify(userService, never()).save(any(User.class));
     }
@@ -53,7 +52,7 @@ class AdminBootstrapTest {
         when(userService.existsByRole(Role.ADMIN)).thenReturn(false);
         when(passwordEncoder.encode("bootstrap-password")).thenReturn("$2b$12$encoded");
 
-        createBootstrap(" Admin@Example.com ", "bootstrap-password").bootstrapWhenSqlReady(null);
+        createBootstrap(" Admin@Example.com ", "bootstrap-password").run(null);
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
         verify(userService).save(userCaptor.capture());
@@ -69,7 +68,7 @@ class AdminBootstrapTest {
     void doesNotCreateAnotherAdminWhenOneAlreadyExists() {
         when(userService.existsByRole(Role.ADMIN)).thenReturn(true);
 
-        createBootstrap("admin@example.com", "bootstrap-password").bootstrapWhenSqlReady(null);
+        createBootstrap("admin@example.com", "bootstrap-password").run(null);
 
         verify(userService, never()).save(any(User.class));
         verify(passwordEncoder, never()).encode(any(String.class));
