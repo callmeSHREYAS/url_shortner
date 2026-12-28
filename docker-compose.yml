@@ -409,7 +409,6 @@ services:
       INSTANCE_NAME: APP-1
       <<: *app-db
       SPRING_DATASOURCE_URL: jdbc:mysql://router1:6446,router2:6446,router3:6446,router4:6446,router5:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
-      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
@@ -448,7 +447,6 @@ services:
       INSTANCE_NAME: APP-2
       <<: *app-db
       SPRING_DATASOURCE_URL: jdbc:mysql://router2:6446,router3:6446,router4:6446,router5:6446,router1:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
-      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
@@ -487,7 +485,6 @@ services:
       INSTANCE_NAME: APP-3
       <<: *app-db
       SPRING_DATASOURCE_URL: jdbc:mysql://router3:6446,router4:6446,router5:6446,router1:6446,router2:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
-      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
@@ -526,7 +523,6 @@ services:
       INSTANCE_NAME: APP-4
       <<: *app-db
       SPRING_DATASOURCE_URL: jdbc:mysql://router4:6446,router5:6446,router1:6446,router2:6446,router3:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
-      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
@@ -565,7 +561,6 @@ services:
       INSTANCE_NAME: APP-5
       <<: *app-db
       SPRING_DATASOURCE_URL: jdbc:mysql://router5:6446,router1:6446,router2:6446,router3:6446,router4:6446/url_db?failOverReadOnly=false&sslMode=REQUIRED&serverTimezone=UTC&connectTimeout=750&socketTimeout=2000&retriesAllDown=1
-      ZOOKEEPER_CONNECT_STRING: zookeeper1:2181
       SHORT_CODE_SECRET: ${SHORT_CODE_SECRET:?Set SHORT_CODE_SECRET in .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
@@ -610,21 +605,6 @@ services:
         condition: service_healthy
 
       
-  zookeeper1:
-    image: zookeeper:3.9.7@sha256:3b6f2194309c5db3314a1c3a27ac6698b3e1145679983782a9402510b8789086
-    container_name: zookeeper-1
-    networks:
-      - url-shortener-internal
-
-    restart: always
-
-    volumes:
-      - zookeeper1-data:/data
-      - zookeeper1-datalog:/datalog
-
-    environment:
-      ZOO_MY_ID: 1
-
   k6:
     image: grafana/k6:1.8.3@sha256:2cd9cd09e4119340a122aaf06f30cf3009c19db23b87954909fba0d3eda58e08
     networks:
@@ -652,8 +632,6 @@ volumes:
   router3-data:
   router4-data:
   router5-data:
-  zookeeper1-data:
-  zookeeper1-datalog:
   redis-primary-data:
   redis-replica-1-data:
   redis-replica-2-data:

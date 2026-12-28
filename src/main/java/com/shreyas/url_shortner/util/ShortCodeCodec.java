@@ -47,21 +47,65 @@ public class ShortCodeCodec {
         }
     }
 
+    public long decodeId(String code) {
+        if (code == null || code.length() != 7) {
+            throw new IllegalArgumentException("Code must contain exactly seven Base62 characters");
+        }
+
+        long value = Base62.decode(code);
+        if (value < MIN_CODE_VALUE || value >= MAX_CODE_VALUE_EXCLUSIVE) {
+            throw new IllegalArgumentException("Code is outside the seven-character short-code range");
+        }
+
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(secretKey);
+            do {
+                value = invert(value, mac);
+            } while (value < MIN_CODE_VALUE || value >= MAX_CODE_VALUE_EXCLUSIVE);
+            return value - MIN_CODE_VALUE;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Unable to decode a short code", e);
+        }
+    }
+
+    public long capacity() {
+        return COUNTER_CAPACITY;
+    }
+
     private long permute(long value, Mac mac) {
         long left = (value >>> HALF_BITS) & HALF_MASK;
         long right = value & HALF_MASK;
 
         for (int round = 0; round < ROUNDS; round++) {
-            byte[] input = ByteBuffer.allocate(Integer.BYTES + Long.BYTES)
-                    .putInt(round)
-                    .putLong(right)
-                    .array();
-            long nextRight = left ^ (ByteBuffer.wrap(mac.doFinal(input)).getInt() & HALF_MASK);
+            long nextRight = left ^ roundFunction(right, round, mac);
             left = right;
             right = nextRight;
         }
 
         return (left << HALF_BITS) | right;
+    }
+
+    private long invert(long value, Mac mac) {
+        long left = (value >>> HALF_BITS) & HALF_MASK;
+        long right = value & HALF_MASK;
+
+        for (int round = ROUNDS - 1; round >= 0; round--) {
+            long previousRight = left;
+            long previousLeft = right ^ roundFunction(left, round, mac);
+            left = previousLeft;
+            right = previousRight;
+        }
+
+        return (left << HALF_BITS) | right;
+    }
+
+    private long roundFunction(long right, int round, Mac mac) {
+        byte[] input = ByteBuffer.allocate(Integer.BYTES + Long.BYTES)
+                .putInt(round)
+                .putLong(right)
+                .array();
+        return ByteBuffer.wrap(mac.doFinal(input)).getInt() & HALF_MASK;
     }
 
     private static long power(long base, int exponent) {

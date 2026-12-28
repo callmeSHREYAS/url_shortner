@@ -104,7 +104,7 @@ The expected HA-09 response was the only failed HTTP request recorded in this ru
 
 ## Existing data
 
-At inspection the expected standalone volume `url_shortner_mysql-data` was absent. Older `url_shortner_mysql_data`, primary and replica volumes and separate test projects exist. Ownership and contents cannot be inferred from their names. No legacy volume was attached to a new member. The local short-code secret was present. Confirm it matches the actual deployment and preserve ZooKeeper's allocation history.
+At inspection the expected standalone volume `url_shortner_mysql-data` was absent. Older `url_shortner_mysql_data`, primary and replica volumes and separate test projects exist. Ownership and contents cannot be inferred from their names. No legacy volume was attached to a new member. The local short-code secret was present. Confirm it matches the actual deployment; the allocator migration scans existing generated codes and advances past their IDs.
 
 For a populated installation, identify the running source with its **original** Compose project, environment and file. The following example assumes a source originally launched from 1118541 with the default project. Run the commands from the updated checkout. Keep an independent copy of the old configuration and images. Verify the volume and service owner before proceeding.
 

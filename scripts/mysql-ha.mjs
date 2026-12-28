@@ -260,8 +260,6 @@ function regressions() {
     '-e',
     'REDIS_PASSWORD',
     '-e',
-    'ZOOKEEPER_CONNECT_STRING=zookeeper1:2181',
-    '-e',
     'SPRING_DATASOURCE_USERNAME=url_app',
     '-e',
     'SPRING_FLYWAY_ENABLED=false',
@@ -350,7 +348,7 @@ async function run() {
   compose('config', '--quiet')
   compose('up', '-d', '--wait', ...members)
   compose('run', '--rm', 'cluster', 'init')
-  compose('up', '-d', '--wait', ...routers, 'sentinel-3', 'zookeeper1')
+  compose('up', '-d', '--wait', ...routers, 'sentinel-3')
   compose('run', '--rm', '--build', 'migrate')
   compose('up', '-d', '--build', '--wait')
   await election(3)

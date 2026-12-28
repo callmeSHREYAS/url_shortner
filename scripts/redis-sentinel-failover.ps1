@@ -180,7 +180,7 @@ try {
         throw 'REDIS_PASSWORD is required. Set it in .env or pass -RedisPassword.'
     }
 
-    Invoke-Compose -Arguments @('up', '-d', 'zookeeper1', 'sentinel-1', 'sentinel-2', 'sentinel-3', 'nginx')
+    Invoke-Compose -Arguments @('up', '-d', 'sentinel-1', 'sentinel-2', 'sentinel-3', 'nginx')
     [void](Wait-ForResult 'Sentinel and Redis readiness' $RecoveryTimeoutSeconds { Get-AgreedPrimary $sentinels })
 
     Add-Type -AssemblyName System.Net.Http

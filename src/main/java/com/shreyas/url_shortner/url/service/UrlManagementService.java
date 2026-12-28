@@ -37,7 +37,7 @@ public class UrlManagementService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DELETE_PURGE_BATCH_SIZE = 1000;
     private static final int DELETED_URL_RETENTION_SECONDS = 60 * 60;
-    private static final Set<String> RESERVED_ALIASES = Set.of("instance", "zookeeper");
+    private static final Set<String> RESERVED_ALIASES = Set.of("instance");
 
     private final UrlRepository urlRepository;
     private final UrlService urlService;

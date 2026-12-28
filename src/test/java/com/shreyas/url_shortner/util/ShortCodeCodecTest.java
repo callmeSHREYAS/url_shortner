@@ -64,6 +64,24 @@ class ShortCodeCodecTest {
     }
 
     @Test
+    void decodesGeneratedCodesToTheirOriginalIds() {
+        ShortCodeCodec codec = new ShortCodeCodec(SECRET);
+        long[] ids = { 0, 1, 9_999, 10_000, codec.capacity() - 1 };
+
+        for (long id : ids) {
+            assertEquals(id, codec.decodeId(codec.encodeId(id)));
+        }
+    }
+
+    @Test
+    void rejectsCodesOutsideTheGeneratedCodeRange() {
+        ShortCodeCodec codec = new ShortCodeCodec(SECRET);
+
+        assertThrows(IllegalArgumentException.class, () -> codec.decodeId("short"));
+        assertThrows(IllegalArgumentException.class, () -> codec.decodeId("!!!!!!!"));
+    }
+
+    @Test
     void rejectsSecretsShorterThan32Bytes() {
         assertThrows(IllegalArgumentException.class, () -> new ShortCodeCodec("too-short"));
     }

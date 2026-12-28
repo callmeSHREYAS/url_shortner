@@ -1,6 +1,6 @@
 # 🔗 Scalable URL Shortener
 
-A distributed and horizontally scalable URL shortening service built with **Spring Boot, MySQL, Redis, Apache ZooKeeper, Nginx, Docker, and k6**.
+A distributed and horizontally scalable URL shortening service built with **Spring Boot, MySQL, Redis, Nginx, Docker, and k6**.
 
 The project focuses on the **system-design challenges behind a URL shortener**, including distributed ID generation, caching, persistent storage, horizontal scaling, and load balancing.
 
@@ -29,7 +29,7 @@ The system is designed to handle the high-read traffic pattern normally associat
 # ✨ Features
 
 * 🔗 Seven-character Base62 short codes with keyed scrambling to make sequential IDs non-obvious
-* 🆔 Distributed ID allocation using **Apache ZooKeeper**
+* 🆔 Database-backed distributed ID allocation using atomic MySQL block reservations
 * ⚡ **Redis** caching for fast URL resolution
 * 🚫 Negative caching for invalid short codes
 * 🗄️ **MySQL** persistent storage
@@ -78,23 +78,16 @@ The V4 migration preserves existing URLs and redirects. URLs created before acco
         │ Spring   │        │ Spring   │        │ Spring   │
         │  Boot    │        │  Boot    │        │  Boot    │
         └────┬─────┘        └────┬─────┘        └────┬─────┘
-             │                   │                   │
-             └───────────────────┼───────────────────┘
-                                 │
-                    ┌────────────┴────────────┐
-                    │                         │
-                    ▼                         ▼
-              ┌──────────┐             ┌─────────────┐
-              │  Redis   │             │  ZooKeeper  │
-              │  Cache   │             │ Coordination│
-              └────┬─────┘             └─────────────┘
-                   │
-                   │ Cache Miss
-                   ▼
-            ┌──────────────┐
-            │ MySQL        │
-            │ READ/WRITE   │
-            └──────────────┘
+             │                   │
+             └─────────┬─────────┘
+                       │
+             ┌─────────┴─────────┐
+             │                   │
+             ▼                   ▼
+        ┌──────────┐       ┌──────────────┐
+        │  Redis   │       │ MySQL Primary│
+        │  Cache   │       │ URLs + IDs   │
+        └──────────┘       └──────────────┘
 ```
 
 ---
@@ -117,7 +110,7 @@ Spring Boot
    │
    ├── Check Rate Limit
    │
-   ├── Request ID from ZooKeeper
+   ├── Claim an ID block from MySQL (once per 10,000 generated codes)
    │
    ├── Scramble ID with shared secret
    ├── Base62 Encode to 7 characters
@@ -231,29 +224,15 @@ App 2 → ID 100   ❌ Collision
 App 3 → ID 100   ❌ Collision
 ```
 
-This project uses **Apache ZooKeeper** as a distributed coordination mechanism for ID allocation.
+Each application instance atomically claims a block of 10,000 IDs from the MySQL primary using a transaction. The database row lock serializes claims across instances; each instance then serves IDs from its local block without a database round-trip per code.
 
 ```text
-                 ZooKeeper Cluster
-                        │
-              Distributed Coordination
-                        │
-          ┌─────────────┼─────────────┐
-          ▼             ▼             ▼
-        App 1         App 2         App 3
-          │             │             │
-          └─────────────┼─────────────┘
-                        ▼
-                    Unique ID
-                        │
-                        ▼
-                   Base62 Encode
-                        │
-                        ▼
-                   Short Code
+     App 1 ─────┐
+     App 2 ─────┼── transactionally claim disjoint ID blocks ── MySQL primary
+     App N ─────┘
 ```
 
-The resulting ID is converted into a compact Base62 representation.
+On the first startup after migration, the allocator decodes existing seven-character codes and initializes its counter above their IDs. Keep `SHORT_CODE_SECRET` unchanged so existing generated codes can be decoded. The resulting ID is converted into a compact Base62 representation.
 
 Example:
 
@@ -498,7 +477,7 @@ Request:
 }
 ```
 
-`customAlias` and `expiresAt` are optional. Aliases must be 3–32 ASCII letters or numbers and are unique case-sensitively. The `instance` and `zookeeper` aliases are reserved by application routes. Omit the alias to get a generated seven-character code; omit expiry for a link that does not expire.
+`customAlias` and `expiresAt` are optional. Aliases must be 3–32 ASCII letters or numbers and are unique case-sensitively. The `instance` alias is reserved by an application route. Omit the alias to get a generated seven-character code; omit expiry for a link that does not expire.
 
 Response:
 
@@ -586,10 +565,9 @@ Delete sets `deleted_at` to the database's current timestamp and removes the Red
 | **Java 25**              | Application runtime             |
 | **Spring Boot**          | Backend framework               |
 | **Spring Data JPA**      | Database persistence            |
-| **MySQL**                | Persistent storage              |
+| **MySQL**                | Persistent storage and ID allocation |
 | **Redis**                | Caching                         |
 | **Spring Session**       | Shared server-side sessions     |
-| **Apache ZooKeeper**     | Distributed coordination        |
 | **Nginx**                | Reverse proxy / load balancing  |
 | **Docker**               | Containerization                |
 | **Docker Compose**       | Distributed local environment   |
@@ -597,7 +575,7 @@ Delete sets `deleted_at` to the database's current timestamp and removes the Red
 | **Maven**                | Build and dependency management |
 | **Spring Boot Actuator** | Monitoring / health endpoints   |
 
-The project's Maven configuration includes Spring Boot, JPA, MySQL, Redis, ZooKeeper/Curator, and Actuator dependencies.
+The project's Maven configuration includes Spring Boot, JPA, MySQL, Redis, and Actuator dependencies.
 
 ---
 
@@ -638,7 +616,7 @@ Run these PowerShell commands in order. Stop on the first error.
 docker compose --profile admin config --quiet
 docker compose up -d --wait db1 db2 db3
 docker compose run --rm cluster init
-docker compose up -d --wait router1 router2 router3 router4 router5 sentinel-3 zookeeper1
+docker compose up -d --wait router1 router2 router3 router4 router5 sentinel-3
 docker compose run --rm --build migrate
 docker compose up -d --build --wait
 ```
@@ -688,18 +666,6 @@ docker ps
 ```
 
 Inspect the Redis topology and current primary: see [Redis Sentinel](#redis-sentinel).
-
-Enter ZooKeeper:
-
-```bash
-docker exec -it zookeeper-1 bash
-```
-
-Check ZooKeeper containers:
-
-```bash
-docker ps | grep zookeeper
-```
 
 Inspect application logs:
 
@@ -829,19 +795,18 @@ App instances
 
 All application instances read from and write to the same MySQL database.
 
-### 4. Distributed Coordination
+### 4. Distributed ID Allocation
 
 ```text
-Applications
+App instances
       │
       ▼
-  ZooKeeper
+MySQL primary
       │
-      ▼
-Unique IDs
+atomic 10,000-ID range claims
 ```
 
-Coordinates ID allocation across application instances.
+The MySQL allocator row serializes block claims across application instances; IDs are generated locally within each claimed block.
 
 ### 5. Cache-Aside Pattern
 
@@ -959,7 +924,7 @@ Key concepts explored:
 * Negative caching
 * Base62 encoding
 * Distributed ID generation
-* Apache ZooKeeper
+* Database-backed ID allocation
 * MySQL persistence
 * Nginx load balancing
 * Horizontal scaling
@@ -995,13 +960,10 @@ The long-term goal of this project is to evolve it from a locally distributed ap
                             │
               ┌─────────────┼─────────────┐
               ▼             ▼             ▼
-            Redis       ZooKeeper       MySQL
-                                         │
-                                         ▼
-                                   Event Stream
-                                         │
-                                         ▼
-                                     Analytics
+            Redis       MySQL         Event Stream
+            Cache       Primary            │
+              │         (URLs + IDs)       ▼
+              └────────────────────── Analytics
 ```
 
 The focus is not simply making the API work, but understanding **how the system behaves when traffic, data, and application instances increase.**
