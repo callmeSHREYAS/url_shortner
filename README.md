@@ -226,6 +226,12 @@ App 3 → ID 100   ❌ Collision
 
 Each application instance atomically claims a block of 10,000 IDs from the MySQL primary using a transaction. The database row lock serializes claims across instances; each instance then serves IDs from its local block without a database round-trip per code.
 
+### Why allocate IDs in MySQL instead of ZooKeeper?
+
+The earlier implementation used ZooKeeper for coordination, but this project's deployment ran a single ZooKeeper node. That made the allocator depend on a separate service whose outage could prevent new short codes from being generated. Running ZooKeeper as a highly available ensemble would address the single-node risk, but would add another cluster to operate.
+
+MySQL already stores the URL mappings and runs as an InnoDB Cluster with primary failover. Keeping the allocator counter there puts ID reservations alongside the data they protect: a transactional update on the primary assigns disjoint ranges to concurrent app instances, and the counter participates in MySQL replication and recovery. Reserving 10,000 IDs per transaction keeps allocation database traffic low; apps use their claimed ranges locally. This simplifies the deployment and removes the separate ZooKeeper dependency, while making ID allocation dependent on MySQL primary availability.
+
 ```text
      App 1 ─────┐
      App 2 ─────┼── transactionally claim disjoint ID blocks ── MySQL primary
